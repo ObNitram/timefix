@@ -3,9 +3,8 @@ import 'package:uuid/uuid.dart';
 import '../../domain/models.dart';
 import '../../domain/recurrence.dart';
 import '../../domain/series_edit.dart';
-import '../../domain/reminders.dart';
 import '../calendar_repository.dart';
-import '../event_service.dart';
+import '../recurrence_scope.dart';
 import '../ical/ics_writer.dart';
 import '../sync/sync_service.dart';
 import 'caldav_client.dart';
@@ -83,40 +82,20 @@ class CalDavEventWriter {
         final newMaster = master.copyWith(exdates: [...master.exdates, original.start], updatedAt: now);
         await _write(cal, source, href, before: resource, after: [...others, newMaster, override]);
       case RecurrenceScope.thisAndFollowing when !isFirst:
-        final ended = master.copyWith(
-            rrule: rruleEndingBefore(master.rrule!, original.start, master.allDay), updatedAt: now);
-        await _write(cal, source, href, before: resource, after: [...others, ended]);
-        await create(followingSeries(master, original.start, edited), cal, source);
+        final split = splitSeries(
+            master: master, overrides: others, occurrenceStart: original.start, edited: edited);
+        await _write(cal, source, href, before: resource, after: [
+          for (final e in [split.ended.master, ...split.ended.overrides]) e.copyWith(updatedAt: now),
+        ]);
+        await create(split.following.master, cal, source);
       case RecurrenceScope.thisAndFollowing:
       case RecurrenceScope.all:
-        final series = wholeSeries(master, original.start, edited);
-        final moved = series.start != master.start;
-        final ruleKept = series.rrule != null && edited.rrule == master.rrule;
-        final updated = keepIdentity(series).copyWith(clearRecurrenceId: true);
-        // Reminder changes for the whole series also apply to the modified
-        // occurrences that had the series' reminders.
-        final remindersChanged = !_sameReminders(updated.reminders, master.reminders);
-        DateTime follow(DateTime d) => shiftLikeMove(d, original.start, edited.start, allDay: master.allDay);
-        final overrides = [
-          for (final o in others)
-            if (!moved || (ruleKept && o.recurrenceId != null))
-              o.copyWith(
-                reminders: remindersChanged && _sameReminders(o.reminders, master.reminders)
-                    ? updated.reminders
-                    : null,
-                // The modified occurrences follow the series; one that kept
-                // its time (only its title changed, say) moves with it.
-                recurrenceId: moved ? follow(o.recurrenceId!) : null,
-                start: moved && o.start.isAtSameMomentAs(o.recurrenceId!) ? follow(o.start) : null,
-                end: moved && o.start.isAtSameMomentAs(o.recurrenceId!)
-                    ? follow(o.start).add(o.end.difference(o.start))
-                    : null,
-                updatedAt: now,
-              ),
-        ];
-        // With a new rule, the modified occurrences of a moved series no
-        // longer match any occurrence: they are dropped.
-        await _write(cal, source, href, before: resource, after: [...overrides, updated]);
+        final series = editWholeSeries(
+            master: master, overrides: others, occurrenceStart: original.start, edited: edited);
+        await _write(cal, source, href, before: resource, after: [
+          for (final o in series.overrides) o.copyWith(updatedAt: now),
+          keepIdentity(series.master).copyWith(clearRecurrenceId: true),
+        ]);
     }
   }
 
@@ -158,15 +137,6 @@ class CalDavEventWriter {
         : event.copyWith(
             rrule: rruleEndingBefore(event.rrule!, occurrence.start, event.allDay), updatedAt: now);
     await _write(cal, source, href, before: resource, after: [...others, updated]);
-  }
-
-  static bool _sameReminders(List<Reminder> a, List<Reminder> b) {
-    final x = Reminder.normalize(a), y = Reminder.normalize(b);
-    if (x.length != y.length) return false;
-    for (var i = 0; i < x.length; i++) {
-      if (x[i] != y[i]) return false;
-    }
-    return true;
   }
 
   /// Writes [after] as the content of [href] (or deletes it when empty), then

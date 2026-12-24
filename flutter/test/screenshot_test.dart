@@ -45,7 +45,7 @@ void main() {
     final repo = await seededRepository();
     await tester.pumpWidget(await buildTestApp(
       repository: repo,
-      prefs: {'viewMode': view.index},
+      prefs: {'viewMode': view.name},
     ));
     await tester.pumpAndSettle();
     if (before != null) await before();

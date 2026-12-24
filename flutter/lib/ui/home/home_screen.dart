@@ -47,6 +47,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     final Widget view = switch (viewMode) {
       CalendarViewMode.schedule => const ScheduleView(key: ValueKey('schedule')),
+      // Day and 3-day views share the grid of the week view.
+      CalendarViewMode.day ||
+      CalendarViewMode.threeDays ||
       CalendarViewMode.week => const WeekView(key: ValueKey('week')),
       CalendarViewMode.month => const MonthView(key: ValueKey('month')),
     };

@@ -12,6 +12,9 @@ import '../settings/settings_screen.dart';
 class AppDrawer extends ConsumerWidget {
   const AppDrawer({super.key});
 
+  /// Views in the order of the destinations below.
+  static const _views = [CalendarViewMode.schedule, CalendarViewMode.week, CalendarViewMode.month];
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
@@ -22,9 +25,9 @@ class AppDrawer extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
 
     return NavigationDrawer(
-      selectedIndex: settings.viewMode.index,
+      selectedIndex: _views.contains(settings.viewMode) ? _views.indexOf(settings.viewMode) : null,
       onDestinationSelected: (i) {
-        ref.read(settingsProvider.notifier).setViewMode(CalendarViewMode.values[i]);
+        ref.read(settingsProvider.notifier).setViewMode(_views[i]);
         Navigator.pop(context);
       },
       children: [

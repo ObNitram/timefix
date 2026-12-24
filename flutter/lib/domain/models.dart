@@ -79,6 +79,7 @@ class CalendarInfo {
     required this.sourceId,
     required this.name,
     required this.color,
+    this.remoteColor,
     this.remoteId,
     this.visible = true,
     this.readOnly = false,
@@ -93,7 +94,13 @@ class CalendarInfo {
   /// URL).
   final String? remoteId;
   final String name;
+
+  /// Color shown in the app.
   final Color color;
+
+  /// Last color seen on the server. When it changes there, [color] follows;
+  /// otherwise a color chosen on this device is kept.
+  final Color? remoteColor;
   final bool visible;
   final bool readOnly;
   final int sortOrder;
@@ -104,6 +111,7 @@ class CalendarInfo {
   CalendarInfo copyWith({
     String? name,
     Color? color,
+    Color? remoteColor,
     bool? visible,
     bool? readOnly,
     int? sortOrder,
@@ -115,6 +123,7 @@ class CalendarInfo {
         remoteId: remoteId,
         name: name ?? this.name,
         color: color ?? this.color,
+        remoteColor: remoteColor ?? this.remoteColor,
         visible: visible ?? this.visible,
         readOnly: readOnly ?? this.readOnly,
         sortOrder: sortOrder ?? this.sortOrder,
@@ -129,6 +138,7 @@ class CalendarInfo {
       other.remoteId == remoteId &&
       other.name == name &&
       other.color == color &&
+      other.remoteColor == remoteColor &&
       other.visible == visible &&
       other.readOnly == readOnly &&
       other.sortOrder == sortOrder &&
@@ -137,6 +147,65 @@ class CalendarInfo {
   @override
   int get hashCode => Object.hash(
       id, sourceId, remoteId, name, color, visible, readOnly, sortOrder);
+}
+
+/// Answer of a guest to an invitation (Google `responseStatus`, iCalendar
+/// `PARTSTAT`).
+enum AttendeeStatus {
+  needsAction,
+  accepted,
+  declined,
+  tentative;
+
+  static AttendeeStatus? fromName(String? name) =>
+      AttendeeStatus.values.where((s) => s.name == name).firstOrNull;
+}
+
+/// A guest of an event. Shown in the details, never edited by the app.
+class EventAttendee {
+  const EventAttendee({
+    required this.email,
+    this.name,
+    this.status = AttendeeStatus.needsAction,
+    this.isOrganizer = false,
+    this.isSelf = false,
+  });
+
+  final String email;
+  final String? name;
+  final AttendeeStatus status;
+  final bool isOrganizer;
+
+  /// The account's owner.
+  final bool isSelf;
+
+  Map<String, Object?> toJson() => {
+        'email': email,
+        if (name != null) 'name': name,
+        'status': status.name,
+        if (isOrganizer) 'organizer': true,
+        if (isSelf) 'self': true,
+      };
+
+  static EventAttendee fromJson(Map<String, Object?> j) => EventAttendee(
+        email: j['email'] as String? ?? '',
+        name: j['name'] as String?,
+        status: AttendeeStatus.fromName(j['status'] as String?) ?? AttendeeStatus.needsAction,
+        isOrganizer: j['organizer'] == true,
+        isSelf: j['self'] == true,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is EventAttendee &&
+      other.email == email &&
+      other.name == name &&
+      other.status == status &&
+      other.isOrganizer == isOrganizer &&
+      other.isSelf == isSelf;
+
+  @override
+  int get hashCode => Object.hash(email, name, status, isOrganizer, isSelf);
 }
 
 /// A stored event. For recurring events this is the "master" event; the
@@ -159,14 +228,18 @@ class CalendarEvent {
     this.timeZone,
     this.rrule,
     this.exdates = const [],
+    this.rdates = const [],
     this.color,
     this.remoteId,
     this.recurringRemoteId,
     this.href,
     this.etag,
     this.recurrenceId,
+    this.recurrenceIdIsDate,
     this.reminders = const [],
     this.extraAlarms = const [],
+    this.attendees = const [],
+    this.selfResponse,
     this.updatedAt,
   });
 
@@ -189,6 +262,9 @@ class CalendarEvent {
   /// Start of the occurrences removed from the recurrence.
   final List<DateTime> exdates;
 
+  /// Start of the occurrences added to the recurrence (iCalendar RDATE).
+  final List<DateTime> rdates;
+
   /// Event-specific color overriding the calendar color.
   final Color? color;
 
@@ -207,6 +283,11 @@ class CalendarEvent {
   /// RECURRENCE-ID): original start of the replaced occurrence.
   final DateTime? recurrenceId;
 
+  /// Whether [recurrenceId] is a date. It follows the type of the *series*,
+  /// which may differ from [allDay] (an all-day occurrence of a timed
+  /// series). Null means "same as [allDay]".
+  final bool? recurrenceIdIsDate;
+
   /// Reminders stored with the event (synced for CalDAV, local otherwise).
   /// Reminders on read-only events live in the repository's local reminders.
   final List<Reminder> reminders;
@@ -215,9 +296,21 @@ class CalendarEvent {
   /// on a series, more than 4 weeks…), kept verbatim so that rewriting a
   /// CalDAV resource does not delete them.
   final List<String> extraAlarms;
+
+  /// Guests, for display only.
+  final List<EventAttendee> attendees;
+
+  /// Answer of the account's owner to the invitation, when known.
+  final AttendeeStatus? selfResponse;
   final DateTime? updatedAt;
 
-  bool get isRecurring => rrule != null && rrule!.isNotEmpty;
+  bool get isRecurring => (rrule != null && rrule!.isNotEmpty) || rdates.isNotEmpty;
+
+  /// True when the account's owner declined the invitation.
+  bool get isDeclined => selfResponse == AttendeeStatus.declined;
+
+  /// Whether [recurrenceId] is a date rather than an instant.
+  bool get recurrenceIdAllDay => recurrenceIdIsDate ?? allDay;
 
   /// True when the event is part of a series (local rule or Google series).
   bool get isPartOfSeries => isRecurring || recurringRemoteId != null;
@@ -237,6 +330,7 @@ class CalendarEvent {
     String? rrule,
     bool clearRrule = false,
     List<DateTime>? exdates,
+    List<DateTime>? rdates,
     Color? color,
     bool clearColor = false,
     String? remoteId,
@@ -245,10 +339,14 @@ class CalendarEvent {
     String? href,
     String? etag,
     DateTime? recurrenceId,
+    bool? recurrenceIdIsDate,
     bool clearRecurrenceId = false,
     List<Reminder>? reminders,
     List<String>? extraAlarms,
+    List<EventAttendee>? attendees,
+    AttendeeStatus? selfResponse,
     DateTime? updatedAt,
+
     /// Drops the link to the remote copy (remote ids, href, ETag,
     /// RECURRENCE-ID): the event is copied to another calendar.
     bool clearRemote = false,
@@ -265,6 +363,7 @@ class CalendarEvent {
         timeZone: timeZone ?? this.timeZone,
         rrule: clearRrule ? null : (rrule ?? this.rrule),
         exdates: exdates ?? this.exdates,
+        rdates: rdates ?? this.rdates,
         color: clearColor ? null : (color ?? this.color),
         remoteId: remoteId ?? (clearRemote ? null : this.remoteId),
         recurringRemoteId: clearRecurringRemoteId || clearRemote
@@ -274,8 +373,13 @@ class CalendarEvent {
         etag: etag ?? (clearRemote ? null : this.etag),
         recurrenceId:
             clearRecurrenceId || clearRemote ? null : (recurrenceId ?? this.recurrenceId),
+        recurrenceIdIsDate: clearRecurrenceId || clearRemote
+            ? null
+            : (recurrenceIdIsDate ?? this.recurrenceIdIsDate),
         reminders: reminders ?? this.reminders,
         extraAlarms: extraAlarms ?? this.extraAlarms,
+        attendees: attendees ?? this.attendees,
+        selfResponse: selfResponse ?? this.selfResponse,
         updatedAt: updatedAt ?? this.updatedAt,
       );
 }
@@ -292,7 +396,9 @@ String localReminderKey(CalendarEvent e) => e.recurringRemoteId != null
 List<String> deviceReminderKeys(CalendarEvent e) => [
       e.id,
       if (e.recurringRemoteId != null) '${e.calendarId}|series|${e.recurringRemoteId}',
-      if (e.recurrenceId != null && e.remoteId != null) '${e.calendarId}|${e.remoteId}',
+      // Google instances may have a recurrenceId too: their series is above.
+      if (e.recurringRemoteId == null && e.recurrenceId != null && e.remoteId != null)
+        '${e.calendarId}|${e.remoteId}',
     ];
 
 /// Device-only reminders of [e]: the first key that has an entry wins (an

@@ -8,13 +8,17 @@ import 'package:timefix/app.dart';
 import 'package:timefix/core/colors.dart';
 import 'package:timefix/core/date_utils.dart';
 import 'package:timefix/data/calendar_repository.dart';
+import 'package:timefix/data/credentials.dart';
 import 'package:timefix/data/reminders/reminder_platform.dart';
 import 'package:timefix/data/google/google_calendar_service.dart';
 import 'package:timefix/domain/models.dart';
+import 'package:timefix/state/clock.dart';
 import 'package:timefix/state/providers.dart';
 import 'package:timefix/state/reminder_providers.dart';
 import 'package:timefix/state/settings.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
+
+import 'fakes/fake_caldav_server.dart';
 
 /// In-memory fake of the Google Calendar API.
 class FakeGoogleGateway implements GoogleCalendarGateway {
@@ -115,8 +119,12 @@ Future<InMemoryCalendarRepository> seededRepository({DateTime? today}) async {
   return repo;
 }
 
+/// [now] freezes the clock of the app (see [clockProvider]).
 Future<Widget> buildTestApp({
   required CalendarRepository repository,
+  DateTime? now,
+  CredentialStore? credentials,
+  FakeCalDavServer? caldav,
   GoogleCalendarGateway? google,
   ReminderPlatform? reminders,
   Map<String, Object> prefs = const {},
@@ -128,6 +136,9 @@ Future<Widget> buildTestApp({
     overrides: [
       sharedPreferencesProvider.overrideWithValue(sp),
       repositoryProvider.overrideWithValue(repository),
+      if (now != null) clockProvider.overrideWithValue(() => now),
+      credentialStoreProvider.overrideWithValue(credentials ?? InMemoryCredentialStore()),
+      if (caldav != null) calDavClientFactoryProvider.overrideWithValue(caldav.client),
       googleGatewayProvider.overrideWithValue(google ?? FakeGoogleGateway()),
       reminderPlatformProvider.overrideWithValue(reminders ?? FakeReminderPlatform()),
     ],

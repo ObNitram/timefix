@@ -119,7 +119,7 @@ void main() {
     final repo = await seededRepository();
     await tester.pumpWidget(await buildTestApp(
       repository: repo,
-      prefs: {'viewMode': CalendarViewMode.month.index},
+      prefs: {'viewMode': CalendarViewMode.month.name},
     ));
     await tester.pumpAndSettle();
 

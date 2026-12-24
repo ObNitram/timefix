@@ -27,8 +27,20 @@ abstract class CalendarRepository {
   Future<void> upsertEvent(CalendarEvent event);
   Future<void> deleteEvent(String id);
 
-  /// Replaces every event of [calendarId] (used by synchronisation).
-  Future<void> replaceEvents(String calendarId, List<CalendarEvent> events);
+  /// Saves and deletes several events in one transaction (an edit of a
+  /// series touches the series and its modified occurrences).
+  Future<void> applyEventChanges(
+      {List<CalendarEvent> upsert = const [], Iterable<String> deleteIds = const []});
+
+  /// Replaces the events of [calendarId] (used by synchronisation). With
+  /// [within], only the stored events overlapping that range are replaced:
+  /// those outside of a partial download are kept.
+  Future<void> replaceEvents(String calendarId, List<CalendarEvent> events, {DateRange? within});
+
+  /// Modified occurrences (`recurrenceId` set) of the series [seriesId], the
+  /// `remoteId` they share: an iCalendar UID or, in a local calendar, the id
+  /// of the series.
+  Future<List<CalendarEvent>> overridesOf(String calendarId, String seriesId);
 
   /// Events stored in the CalDAV resource [href] (a series and its overrides).
   Future<List<CalendarEvent>> eventsByHref(String calendarId, String href);
@@ -138,8 +150,27 @@ class InMemoryCalendarRepository implements CalendarRepository {
   Future<void> deleteEvent(String id) async => _events.remove(id);
 
   @override
-  Future<void> replaceEvents(String calendarId, List<CalendarEvent> events) async {
-    _events.removeWhere((_, e) => e.calendarId == calendarId);
+  Future<void> applyEventChanges(
+      {List<CalendarEvent> upsert = const [], Iterable<String> deleteIds = const []}) async {
+    for (final id in deleteIds) {
+      _events.remove(id);
+    }
+    for (final e in upsert) {
+      _events[e.id] = e;
+    }
+  }
+
+  @override
+  Future<List<CalendarEvent>> overridesOf(String calendarId, String seriesId) async => [
+        for (final e in _events.values)
+          if (e.calendarId == calendarId && e.remoteId == seriesId && e.recurrenceId != null) e,
+      ];
+
+  @override
+  Future<void> replaceEvents(String calendarId, List<CalendarEvent> events, {DateRange? within}) async {
+    _events.removeWhere((_, e) =>
+        e.calendarId == calendarId &&
+        (within == null || (e.start.isBefore(within.end) && e.end.isAfter(within.start))));
     for (final e in events) {
       _events[e.id] = e;
     }

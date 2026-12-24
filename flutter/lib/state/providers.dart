@@ -13,6 +13,8 @@ import '../domain/occurrences.dart';
 
 export '../domain/occurrences.dart';
 import '../domain/reminders.dart';
+import 'clock.dart';
+import 'settings.dart';
 
 // -----------------------------------------------------------------------------
 // Services
@@ -97,6 +99,27 @@ final writableCalendarsProvider = Provider<List<CalendarInfo>>((ref) {
   return cals.where((c) => !c.readOnly).toList();
 });
 
+/// Calendar proposed for a new event: the user's choice, else a visible
+/// calendar of an account (CalDAV server first, then Google), else a calendar
+/// of the phone. Null when there is none, or while calendars are loading.
+final defaultCalendarProvider = Provider<CalendarInfo?>((ref) {
+  final writable = ref.watch(writableCalendarsProvider);
+  if (writable.isEmpty) return null;
+  final chosen = ref.watch(settingsProvider.select((s) => s.defaultCalendarId));
+  final sources = ref.watch(sourcesByIdProvider);
+  final preferred = writable.where((c) => c.id == chosen).firstOrNull;
+  if (preferred != null) return preferred;
+  if (!ref.watch(sourcesProvider).hasValue) return null;
+  for (final onlyVisible in [true, false]) {
+    for (final type in [SourceType.caldav, SourceType.google, SourceType.local]) {
+      for (final c in writable) {
+        if (sources[c.sourceId]?.type == type && (c.visible || !onlyVisible)) return c;
+      }
+    }
+  }
+  return writable.first;
+});
+
 /// Occurrences of visible calendars overlapping a range, sorted by start.
 final occurrencesProvider =
     FutureProvider.family<List<EventOccurrence>, DateRange>((ref, range) async {
@@ -119,7 +142,7 @@ final occurrencesProvider =
 /// Date currently shown by the active view (drives the app bar title).
 class FocusedDate extends Notifier<DateTime> {
   @override
-  DateTime build() => dateOnly(DateTime.now());
+  DateTime build() => dateOnly(ref.read(clockProvider)());
 
   void set(DateTime date) {
     final d = dateOnly(date);

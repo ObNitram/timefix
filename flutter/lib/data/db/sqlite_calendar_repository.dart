@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/date_utils.dart';
+import '../../core/text.dart';
 import '../../domain/models.dart';
 import '../../domain/reminders.dart';
 import '../calendar_repository.dart';
@@ -19,7 +20,7 @@ class SqliteCalendarRepository implements CalendarRepository {
 
   final Database _db;
 
-  static const _version = 3;
+  static const _version = 4;
 
   static Future<SqliteCalendarRepository> open({
     DatabaseFactory? factory,
@@ -36,10 +37,12 @@ class SqliteCalendarRepository implements CalendarRepository {
           await _createSchema(db);
           await _migrateToV2(db);
           await _migrateToV3(db);
+          await _migrateToV4(db);
         },
         onUpgrade: (db, from, to) async {
           if (from < 2) await _migrateToV2(db);
           if (from < 3) await _migrateToV3(db);
+          if (from < 4) await _migrateToV4(db);
         },
       ),
     );
@@ -122,6 +125,38 @@ class SqliteCalendarRepository implements CalendarRepository {
         reminders TEXT NOT NULL
       )''');
     await batch.commit(noResult: true);
+  }
+
+  /// v4: type of RECURRENCE-ID, RDATE, guests, color seen on the server,
+  /// search without accents.
+  static Future<void> _migrateToV4(Database db) async {
+    final batch = db.batch();
+    batch.execute('ALTER TABLE calendars ADD COLUMN remote_color INTEGER');
+    batch.execute('ALTER TABLE events ADD COLUMN recurrence_id_is_date INTEGER');
+    batch.execute('ALTER TABLE events ADD COLUMN rdates TEXT');
+    batch.execute('ALTER TABLE events ADD COLUMN attendees TEXT');
+    batch.execute('ALTER TABLE events ADD COLUMN self_response TEXT');
+    // Title, location and description in lower case without accents.
+    batch.execute('ALTER TABLE events ADD COLUMN search_text TEXT');
+    batch.execute('CREATE INDEX idx_events_remote ON events(calendar_id, remote_id)');
+    // The new columns are filled from the CalDAV data: download it again.
+    batch.execute(
+        "UPDATE calendars SET sync_token = NULL WHERE source_id IN (SELECT id FROM sources WHERE type = 'caldav')");
+    await batch.commit(noResult: true);
+
+    final rows = await db.query('events', columns: ['id', 'title', 'location', 'description']);
+    final update = db.batch();
+    for (final r in rows) {
+      update.update(
+          'events',
+          {
+            'search_text': searchText(
+                r['title'] as String?, r['location'] as String?, r['description'] as String?),
+          },
+          where: 'id = ?',
+          whereArgs: [r['id']]);
+    }
+    await update.commit(noResult: true);
   }
 
   Future<void> close() => _db.close();
@@ -209,6 +244,7 @@ class SqliteCalendarRepository implements CalendarRepository {
           'remote_id': c.remoteId,
           'name': c.name,
           'color': c.color.toARGB32(),
+          'remote_color': c.remoteColor?.toARGB32(),
           'visible': c.visible ? 1 : 0,
           'read_only': c.readOnly ? 1 : 0,
           'sort_order': c.sortOrder,
@@ -226,6 +262,7 @@ class SqliteCalendarRepository implements CalendarRepository {
         remoteId: r['remote_id'] as String?,
         name: r['name'] as String,
         color: Color(r['color'] as int),
+        remoteColor: r['remote_color'] == null ? null : Color(r['remote_color'] as int),
         visible: (r['visible'] as int) == 1,
         readOnly: (r['read_only'] as int) == 1,
         sortOrder: r['sort_order'] as int,
@@ -248,7 +285,7 @@ class SqliteCalendarRepository implements CalendarRepository {
       SELECT * FROM events
       WHERE calendar_id IN ($placeholders)
         AND start_ms < ?
-        AND (rrule IS NOT NULL OR end_ms >= ?)
+        AND (rrule IS NOT NULL OR rdates IS NOT NULL OR end_ms >= ?)
     ''', [...calendarIds, to, from]);
     return rows.map(_eventFromRow).toList();
   }
@@ -268,9 +305,41 @@ class SqliteCalendarRepository implements CalendarRepository {
       _db.delete('events', where: 'id = ?', whereArgs: [id]);
 
   @override
-  Future<void> replaceEvents(String calendarId, List<CalendarEvent> events) =>
+  Future<void> applyEventChanges(
+          {List<CalendarEvent> upsert = const [], Iterable<String> deleteIds = const []}) =>
       _db.transaction((txn) async {
-        await txn.delete('events', where: 'calendar_id = ?', whereArgs: [calendarId]);
+        final batch = txn.batch();
+        for (final id in deleteIds) {
+          batch.delete('events', where: 'id = ?', whereArgs: [id]);
+        }
+        for (final e in upsert) {
+          batch.insert('events', _eventToRow(e), conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+        await batch.commit(noResult: true);
+      });
+
+  @override
+  Future<List<CalendarEvent>> overridesOf(String calendarId, String seriesId) async {
+    final rows = await _db.query('events',
+        where: 'calendar_id = ? AND remote_id = ? AND recurrence_id IS NOT NULL',
+        whereArgs: [calendarId, seriesId]);
+    return rows.map(_eventFromRow).toList();
+  }
+
+  @override
+  Future<void> replaceEvents(String calendarId, List<CalendarEvent> events, {DateRange? within}) =>
+      _db.transaction((txn) async {
+        if (within == null) {
+          await txn.delete('events', where: 'calendar_id = ?', whereArgs: [calendarId]);
+        } else {
+          await txn.delete('events',
+              where: 'calendar_id = ? AND start_ms < ? AND end_ms > ?',
+              whereArgs: [
+                calendarId,
+                within.end.millisecondsSinceEpoch,
+                within.start.millisecondsSinceEpoch,
+              ]);
+        }
         final batch = txn.batch();
         for (final e in events) {
           batch.insert('events', _eventToRow(e),
@@ -359,19 +428,34 @@ class SqliteCalendarRepository implements CalendarRepository {
         'exdates': e.exdates.isEmpty
             ? null
             : jsonEncode([for (final d in e.exdates) _encodeDate(d, e.allDay)]),
+        'rdates': e.rdates.isEmpty
+            ? null
+            : jsonEncode([for (final d in e.rdates) _encodeDate(d, e.allDay)]),
         'color': e.color?.toARGB32(),
         'href': e.href,
         'etag': e.etag,
         'recurrence_id':
-            e.recurrenceId == null ? null : _encodeDate(e.recurrenceId!, e.allDay),
+            e.recurrenceId == null ? null : _encodeDate(e.recurrenceId!, e.recurrenceIdAllDay),
+        'recurrence_id_is_date':
+            e.recurrenceId == null || e.recurrenceIdIsDate == null ? null : (e.recurrenceIdIsDate! ? 1 : 0),
         'reminders': e.reminders.isEmpty ? null : Reminder.encodeList(e.reminders),
         'extra_alarms': e.extraAlarms.isEmpty ? null : jsonEncode(e.extraAlarms),
+        'attendees': e.attendees.isEmpty
+            ? null
+            : jsonEncode([for (final a in e.attendees) a.toJson()]),
+        'self_response': e.selfResponse?.name,
+        'search_text': searchText(e.title, e.location, e.description),
         'updated_at': e.updatedAt?.millisecondsSinceEpoch,
       };
 
   CalendarEvent _eventFromRow(Map<String, Object?> r) {
     final allDay = (r['all_day'] as int) == 1;
-    final exJson = r['exdates'] as String?;
+    final recurrenceIdIsDate =
+        r['recurrence_id_is_date'] == null ? null : (r['recurrence_id_is_date'] as int) == 1;
+    List<DateTime> dates(String column) => [
+          if (r[column] != null)
+            for (final v in (jsonDecode(r[column] as String) as List).cast<int>()) _decodeDate(v, allDay)
+        ];
     return CalendarEvent(
       id: r['id'] as String,
       calendarId: r['calendar_id'] as String,
@@ -385,22 +469,25 @@ class SqliteCalendarRepository implements CalendarRepository {
       allDay: allDay,
       timeZone: r['time_zone'] as String?,
       rrule: r['rrule'] as String?,
-      exdates: exJson == null
-          ? const []
-          : [
-              for (final v in (jsonDecode(exJson) as List).cast<int>())
-                _decodeDate(v, allDay)
-            ],
+      exdates: dates('exdates'),
+      rdates: dates('rdates'),
       color: r['color'] == null ? null : Color(r['color'] as int),
       href: r['href'] as String?,
       etag: r['etag'] as String?,
       recurrenceId: r['recurrence_id'] == null
           ? null
-          : _decodeDate(r['recurrence_id'] as int, allDay),
+          : _decodeDate(r['recurrence_id'] as int, recurrenceIdIsDate ?? allDay),
+      recurrenceIdIsDate: recurrenceIdIsDate,
       reminders: Reminder.decodeList(r['reminders'] as String?),
       extraAlarms: r['extra_alarms'] == null
           ? const []
           : (jsonDecode(r['extra_alarms'] as String) as List).cast<String>(),
+      attendees: [
+        if (r['attendees'] != null)
+          for (final a in jsonDecode(r['attendees'] as String) as List)
+            EventAttendee.fromJson((a as Map).cast<String, Object?>()),
+      ],
+      selfResponse: AttendeeStatus.fromName(r['self_response'] as String?),
       updatedAt: r['updated_at'] == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(r['updated_at'] as int),

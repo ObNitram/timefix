@@ -4,9 +4,12 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../core/date_utils.dart';
 import 'models.dart';
 import 'recurrence.dart';
+import 'reminders.dart';
 
 /// [d] moved the way [from] was moved to [to], in wall-clock time: the same
 /// number of calendar days and the same change of time of day, so that a
@@ -132,4 +135,94 @@ CalendarEvent wholeSeries(CalendarEvent master, DateTime occurrenceStart, Calend
             ? [for (final d in master.exdates) shiftLikeMove(d, occurrenceStart, edited.start, allDay: master.allDay)]
             : const [],
   );
+}
+
+/// A series with its modified occurrences (events with a `recurrenceId`).
+typedef SeriesParts = ({CalendarEvent master, List<CalendarEvent> overrides});
+
+/// "All": [master] and its [overrides] once its occurrence at
+/// [occurrenceStart] was edited into [edited] for the whole series. The
+/// events keep their identity (ids, href…). Shared by local and CalDAV
+/// calendars so that both behave the same.
+SeriesParts editWholeSeries({
+  required CalendarEvent master,
+  required List<CalendarEvent> overrides,
+  required DateTime occurrenceStart,
+  required CalendarEvent edited,
+}) {
+  final series = wholeSeries(master, occurrenceStart, edited);
+  final moved = series.start != master.start;
+  final ruleKept = series.rrule != null && edited.rrule == master.rrule;
+  // With a new rule, the modified occurrences of a moved series no longer
+  // match any occurrence: they are dropped.
+  final kept = moved && !ruleKept ? const <CalendarEvent>[] : overrides;
+  return (
+    master: series,
+    overrides: _follow(kept, master, occurrenceStart, edited, moved: moved, reminders: series.reminders),
+  );
+}
+
+/// "This and following": [master] is cut before its occurrence at
+/// [occurrenceStart], and continues as a new series edited into [edited].
+/// Each modified occurrence goes to the series it belongs to. The events of
+/// `following` still have the identity of the old series: the caller gives
+/// them a new one.
+({SeriesParts ended, SeriesParts following}) splitSeries({
+  required CalendarEvent master,
+  required List<CalendarEvent> overrides,
+  required DateTime occurrenceStart,
+  required CalendarEvent edited,
+}) {
+  final following = followingSeries(master, occurrenceStart, edited);
+  final later = following.rrule != null && edited.rrule == master.rrule
+      ? overrides.where((o) => !o.recurrenceId!.isBefore(occurrenceStart)).toList()
+      : const <CalendarEvent>[];
+  return (
+    ended: endSeriesBefore(master: master, overrides: overrides, occurrenceStart: occurrenceStart),
+    following: (
+      master: following,
+      overrides: _follow(later, master, occurrenceStart, edited,
+          moved: edited.start != occurrenceStart, reminders: following.reminders),
+    ),
+  );
+}
+
+/// [master] cut before its occurrence at [occurrenceStart], without the
+/// modified occurrences that come later.
+SeriesParts endSeriesBefore({
+  required CalendarEvent master,
+  required List<CalendarEvent> overrides,
+  required DateTime occurrenceStart,
+}) =>
+    (
+      master: master.copyWith(rrule: rruleEndingBefore(master.rrule!, occurrenceStart, master.allDay)),
+      overrides: overrides.where((o) => o.recurrenceId!.isBefore(occurrenceStart)).toList(),
+    );
+
+/// The modified occurrences follow their series; one that kept its time
+/// (only its title changed, say) moves with it. Those that had the reminders
+/// of the series get its new ones.
+List<CalendarEvent> _follow(
+  List<CalendarEvent> overrides,
+  CalendarEvent master,
+  DateTime occurrenceStart,
+  CalendarEvent edited, {
+  required bool moved,
+  required List<Reminder> reminders,
+}) {
+  DateTime follow(DateTime d) => shiftLikeMove(d, occurrenceStart, edited.start, allDay: master.allDay);
+  final old = Reminder.normalize(master.reminders);
+  final remindersChanged = !listEquals(Reminder.normalize(reminders), old);
+  return [
+    for (final o in overrides)
+      o.copyWith(
+        reminders:
+            remindersChanged && listEquals(Reminder.normalize(o.reminders), old) ? reminders : null,
+        recurrenceId: moved ? follow(o.recurrenceId!) : null,
+        start: moved && o.start.isAtSameMomentAs(o.recurrenceId!) ? follow(o.start) : null,
+        end: moved && o.start.isAtSameMomentAs(o.recurrenceId!)
+            ? follow(o.start).add(o.end.difference(o.start))
+            : null,
+      ),
+  ];
 }

@@ -1,0 +1,175 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.47.9
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  backend:
+    name: Backend (SQLite + PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build -c Release -warnaserror
+      - name: Tests (SQLite)
+        run: dotnet test -c Release --no-build
+      - name: Tests (PostgreSQL)
+        env:
+          TIMEFIX_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres;Password=ci-only
+        run: dotnet test -c Release --no-build
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t timefix-server:ci backend
+
+  flutter:
+    name: Flutter (${{ matrix.tz }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Recurrences and all-day events must not depend on the device zone.
+        tz: [Europe/Paris, Pacific/Auckland, America/Los_Angeles]
+    env:
+      TZ: ${{ matrix.tz }}
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/flutter-sdk
+            ~/.pub-cache
+          key: flutter-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('flutter/pubspec.lock') }}
+      - name: Install Flutter
+        run: ../.github/scripts/install-flutter.sh "$FLUTTER_VERSION" "$HOME/flutter-sdk"
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test
+
+  e2e:
+    name: App against the real server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/flutter-sdk
+            ~/.pub-cache
+          key: flutter-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('flutter/pubspec.lock') }}
+      - name: Install Flutter
+        run: .github/scripts/install-flutter.sh "$FLUTTER_VERSION" "$HOME/flutter-sdk"
+      - name: Start the server
+        working-directory: backend/src/TimeFix.Server
+        env:
+          ASPNETCORE_URLS: http://127.0.0.1:5080
+          ASPNETCORE_ENVIRONMENT: Development
+          RateLimit__PermitsPerMinute: 100000
+        run: |
+          dotnet build -c Release
+          nohup dotnet run -c Release --no-build --no-launch-profile > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 60); do curl -fsS http://127.0.0.1:5080/health && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+      - name: Integration tests
+        working-directory: flutter
+        env:
+          TIMEFIX_CALDAV_URL: http://127.0.0.1:5080
+          # Fails instead of skipping when the server is not reachable.
+          TIMEFIX_REQUIRE_SERVER: 1
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter test test/integration
+      - name: Server log
+        if: failure()
+        run: tail -200 "$RUNNER_TEMP/server.log"
+
+  android:
+    name: Android build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/flutter-sdk
+            ~/.pub-cache
+          key: flutter-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('flutter/pubspec.lock') }}
+      - name: Install Flutter
+        run: .github/scripts/install-flutter.sh "$FLUTTER_VERSION" "$HOME/flutter-sdk"
+      - working-directory: flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: timefix-debug-apk
+          path: flutter/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS build (no signing)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/flutter-sdk
+            ~/.pub-cache
+          key: flutter-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('flutter/pubspec.lock') }}
+      - name: Install Flutter
+        run: .github/scripts/install-flutter.sh "$FLUTTER_VERSION" "$HOME/flutter-sdk"
+      - working-directory: flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build ios --debug --no-codesign

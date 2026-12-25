@@ -10,6 +10,9 @@ final class LaunchRequests {
   private var pending: WeekLink?
   private var isReady = false
 
+  /// iOS 26.0 often gives a tap in a widget twice, which would open two editors.
+  private var last: (link: WeekLink, time: TimeInterval)?
+
   func attach(to messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "timefix/launch", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
@@ -27,6 +30,9 @@ final class LaunchRequests {
   /// this class.
   func open(_ urls: [URL]) {
     guard let link = urls.lazy.compactMap({ WeekLink($0) }).first else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    if let last, last.link == link, now - last.time < 2 { return }
+    last = (link, now)
     if isReady {
       channel?.invokeMethod("open", arguments: link.message)
     } else {

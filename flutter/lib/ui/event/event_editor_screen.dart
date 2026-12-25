@@ -617,12 +617,14 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                       children: [
                         CircleAvatar(radius: 6, backgroundColor: _draft.color ?? calendar.color),
                         const SizedBox(width: 12),
-                        Text(
-                          switch (_draft.color) {
-                            null => l10n.defaultColor,
-                            final color => colorLabel(context, color),
-                          },
-                          style: const TextStyle(fontSize: 16),
+                        Expanded(
+                          child: Text(
+                            switch (_draft.color) {
+                              null => l10n.defaultColor,
+                              final color => colorLabel(context, color),
+                            },
+                            style: const TextStyle(fontSize: 16),
+                          ),
                         ),
                       ],
                     ),

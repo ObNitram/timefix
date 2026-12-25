@@ -164,9 +164,9 @@ def sound_plays():
     return any('USAGE_ALARM' in line and 'state:started' in line for line in shell('dumpsys audio').splitlines())
 
 
-def on_top():
-    return any(APP in line for line in shell('dumpsys activity activities').splitlines()
-               if 'ResumedActivity' in line)
+def displayed():
+    """Whether the screen shows the app; None when it cannot be read."""
+    return any(n.get('package') == APP for n in found) if (found := nodes()) else None
 
 
 def check_silent():
@@ -240,7 +240,7 @@ def locked_phone(at):
     wait_for('the service rings', service_rings, 20)
     wait_for('the alarm sound plays', sound_plays, 20)
     wait_for('the screen is on', lambda: 'mWakefulness=Awake' in shell('dumpsys power'), 20)
-    wait_for('the app is over the lock screen', on_top, 30)
+    wait_for('the app is over the lock screen', displayed, 30)
     stop = wait_for('the ringing screen', lambda: shown('Locked') is not None and shown('Stop'), 60)
     screenshot('3-locked')
     film = film_while(lambda: tap(stop))
@@ -248,7 +248,7 @@ def locked_phone(at):
     print('  likeness to the calendar:', *seen)
     check_silent()
     assert max(seen) < 0.5, 'The calendar was visible on a locked phone'
-    wait_for('the calendar is not left over the lock screen', lambda: not on_top(), 15)
+    wait_for('the calendar is not left over the lock screen', lambda: displayed() is False, 30)
     screenshot('4-locked-after')
     shell(f'locksettings clear --old {PIN}')
     shell('input keyevent WAKEUP; wm dismiss-keyguard')

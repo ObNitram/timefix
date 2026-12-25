@@ -79,6 +79,8 @@ class AlarmRingScreen extends StatefulWidget {
   /// Called once the screen is displayed.
   final VoidCallback? onShown;
 
+  static const background = Color(0xFF0B1F3A);
+
   /// Route result when the user chose to open the event.
   static const openedEvent = 'open';
 
@@ -168,7 +170,7 @@ class _AlarmRingScreenState extends State<AlarmRingScreen> with SingleTickerProv
     return PopScope(
       canPop: false,
       child: Scaffold(
-        backgroundColor: _background,
+        backgroundColor: AlarmRingScreen.background,
         body: SafeArea(
           // In landscape and with large text, what does not fit scrolls: the
           // buttons that stop the noise always stay visible.
@@ -201,7 +203,6 @@ class _AlarmRingScreenState extends State<AlarmRingScreen> with SingleTickerProv
     );
   }
 
-  static const _background = Color(0xFF0B1F3A);
   static const _foreground = Colors.white;
 
   Widget _information(BuildContext context, {required bool compact}) {
@@ -308,7 +309,7 @@ class _AlarmRingScreenState extends State<AlarmRingScreen> with SingleTickerProv
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: _foreground,
-                    foregroundColor: _background,
+                    foregroundColor: AlarmRingScreen.background,
                     padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
                   ),
                   icon: Icon(_isAlarm ? Icons.alarm_off : Icons.close),

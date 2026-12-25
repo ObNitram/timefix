@@ -81,6 +81,10 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   bool _ringLaunchedByAlert = false;
   bool _ringOpenedEvent = false;
 
+  /// Hides the app from the end of an alarm until it has left the lock screen.
+  OverlayEntry? _cover;
+  Timer? _coverTimeout;
+
   @override
   void initState() {
     super.initState();
@@ -101,6 +105,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     _service?.upcomingRingingListenable.removeListener(_onUpcomingRingingChanged);
     _rescheduleDebounce?.cancel();
     _foregroundRing?.cancel();
+    _coverTimeout?.cancel();
     super.dispose();
   }
 
@@ -228,6 +233,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     final navigator = appNavigatorKey.currentState;
     final platform = ref.read(reminderPlatformProvider);
     if (navigator == null) return;
+    _uncover();
     if (launchedByAlert) _ringLaunchedByAlert = true;
     if (_ringingIds.contains(alert.id)) {
       // Already displayed (opened in the app, then the notification tapped).
@@ -271,6 +277,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
         .then((result) async {
       _ringingIds.remove(alert.id);
       _answered.add(_ringKey(alert));
+      if (_ringLaunchedByAlert && _ringingIds.isEmpty) _hideBehindCover(navigator);
       if (result == AlarmRingScreen.openedEvent) {
         _ringOpenedEvent = true;
       } else if (_ringingIds.isEmpty) {
@@ -282,8 +289,30 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
       final background = _ringLaunchedByAlert && !_ringOpenedEvent;
       _ringLaunchedByAlert = false;
       _ringOpenedEvent = false;
-      platform.leaveRing(background: background);
+      await platform.leaveRing(background: background);
+      _coverTimeout = Timer(background ? const Duration(seconds: 2) : Duration.zero, _uncoverIfUnlocked);
     });
+  }
+
+  void _hideBehindCover(NavigatorState navigator) {
+    if (_cover != null) return;
+    final cover = OverlayEntry(builder: (_) => const ColoredBox(color: AlarmRingScreen.background));
+    navigator.overlay?.insert(cover);
+    _cover = cover;
+  }
+
+  void _uncover() {
+    _coverTimeout?.cancel();
+    _cover?.remove();
+    _cover?.dispose();
+    _cover = null;
+  }
+
+  /// The app stays in front when the user opens the event, or when Android
+  /// did not send it back. Otherwise it is uncovered when it is opened again.
+  Future<void> _uncoverIfUnlocked() async {
+    if (!mounted || !_isForeground(WidgetsBinding.instance.lifecycleState)) return;
+    if (!await ref.read(reminderPlatformProvider).isDeviceLocked()) _uncover();
   }
 
   /// Opens the editor for an event proposed by another app or a file.
@@ -350,7 +379,10 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) _foregroundRing?.cancel();
-    if (state == AppLifecycleState.resumed) _onResumed();
+    if (state == AppLifecycleState.resumed) {
+      _uncover();
+      _onResumed();
+    }
   }
 
   /// Back in the foreground: the phone may have changed time zone or

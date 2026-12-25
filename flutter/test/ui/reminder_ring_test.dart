@@ -122,6 +122,53 @@ void main() {
     await tapAndPump(tester, 'Arrêter');
   });
 
+  testWidgets('a locked phone does not show the calendar when its alarm stops', (tester) async {
+    final platform = FakeReminderPlatform()
+      ..displayed = {61}
+      ..deviceLocked = true
+      ..launchResponse = ReminderResponse(alert(61, 'Médicament'), ReminderAction.open);
+    await start(tester, platform);
+    final seen = <bool>[];
+    await tester.tap(find.text('Arrêter'));
+    // Android needs an instant to put the app behind the lock screen.
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+      seen.add(find.byType(HomeScreen).hitTestable().evaluate().isNotEmpty);
+    }
+    expect(rings(), findsNothing);
+    expect(platform.leftRingBackground, [true]);
+    expect(seen, everyElement(isFalse));
+
+    leaveApp(tester);
+    returnToApp(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(HomeScreen).hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  for (final locked in [true, false]) {
+    testWidgets('the event of an alarm opens on a phone that is ${locked ? 'locked' : 'in use'}', (tester) async {
+      final platform = FakeReminderPlatform()
+        ..displayed = {61}
+        ..deviceLocked = locked
+        ..launchResponse = ReminderResponse(alert(61, 'Réunion', eventId: '1'), ReminderAction.open);
+      await start(tester, platform);
+      await tapAndPump(tester, "Ouvrir l'événement");
+      expect(platform.leftRingBackground, [false]);
+      final details = find.byType(EventDetailsScreen).hitTestable();
+      expect(details, locked ? findsNothing : findsOneWidget);
+      if (locked) {
+        // Once the phone is unlocked.
+        leaveApp(tester);
+        platform.deviceLocked = false;
+        returnToApp(tester);
+        await tester.pump(const Duration(seconds: 1));
+        expect(details, findsOneWidget);
+      }
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
   testWidgets('two alarms at the same time both get a screen', (tester) async {
     final platform = FakeReminderPlatform();
     final repo = await seededRepository(today: now);

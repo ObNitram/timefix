@@ -49,6 +49,9 @@ jobs:
         mode: [destroy, back]
         n: [1, 2]
         api: [31]
+        include:
+          - {apk: new, mode: back, n: 3, api: 31}
+          - {apk: new, mode: back, n: 4, api: 31}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

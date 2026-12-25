@@ -41,7 +41,8 @@ def wait_for(what, condition, seconds=60):
     end = time.time() + seconds
     while True:
         result = condition()
-        if result:
+        # An element without children is false.
+        if isinstance(result, ET.Element) or result:
             print(f'  ok: {what}', flush=True)
             return result
         if time.time() > end:
@@ -209,7 +210,7 @@ def locked_phone(at):
     wait_for('the alarm sound plays', sound_plays, 20)
     wait_for('the screen is on', lambda: 'mWakefulness=Awake' in shell('dumpsys power'), 20)
     wait_for('the app is over the lock screen', on_top, 30)
-    stop = wait_for('the ringing screen', lambda: shown('Locked') and shown('Stop'), 60)
+    stop = wait_for('the ringing screen', lambda: shown('Locked') is not None and shown('Stop'), 60)
     screenshot('3-locked')
     tap(stop)
     check_silent()
@@ -314,4 +315,5 @@ except BaseException:
     print('planned:', planned())
     raise
 finally:
-    print(adb('logcat', '-d', '-s', 'TimefixAlarm', 'TimefixBoot', 'flutter', 'AndroidRuntime', 'WM-WorkerWrapper'))
+    log = adb('logcat', '-d', '-s', 'TimefixAlarm', 'TimefixBoot', 'flutter', 'AndroidRuntime:E', 'WM-WorkerWrapper')
+    print('\n'.join(line for line in log.splitlines() if 'WM-' not in line or 'fluttercommunity' in line))

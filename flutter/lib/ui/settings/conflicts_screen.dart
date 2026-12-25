@@ -70,11 +70,13 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
                             style: muted,
                           ),
                           const SizedBox(height: 8),
-                          Text(c.mineDeleted
-                              ? l10n.conflictMineDeleted
-                              : c.theirsDeleted
-                                  ? l10n.conflictTheirsDeleted
-                                  : l10n.conflictBothChanged),
+                          Text(switch ((c.mineDeleted, c.theirsDeleted)) {
+                            // Only a move: deleting it twice is no conflict.
+                            (true, true) => l10n.conflictBothGone,
+                            (true, false) => l10n.conflictMineDeleted,
+                            (false, true) => l10n.conflictTheirsDeleted,
+                            (false, false) => l10n.conflictBothChanged,
+                          }),
                           const SizedBox(height: 8),
                           OverflowBar(
                             alignment: MainAxisAlignment.end,
@@ -83,12 +85,15 @@ class _ConflictsScreenState extends ConsumerState<ConflictsScreen> {
                             children: [
                               TextButton(
                                 onPressed: _busy ? null : () => _resolve(c, keepMine: false),
-                                child: Text(
-                                    c.theirsDeleted ? l10n.conflictAcceptDeletion : l10n.conflictKeepTheirs),
+                                child: Text(c.theirsDeleted && !c.mineDeleted
+                                    ? l10n.conflictAcceptDeletion
+                                    : l10n.conflictKeepTheirs),
                               ),
                               TextButton(
                                 onPressed: _busy ? null : () => _resolve(c, keepMine: true),
-                                child: Text(c.mineDeleted ? l10n.conflictDeleteAnyway : l10n.conflictKeepMine),
+                                child: Text(c.mineDeleted && !c.theirsDeleted
+                                    ? l10n.conflictDeleteAnyway
+                                    : l10n.conflictKeepMine),
                               ),
                             ],
                           ),

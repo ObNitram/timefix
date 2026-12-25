@@ -46,6 +46,9 @@ final syncServiceProvider = Provider<SyncService>((ref) => SyncService(
       credentials: ref.watch(credentialStoreProvider),
       caldavClientFactory: ref.watch(calDavClientFactoryProvider),
       now: ref.watch(clockProvider),
+      onChanged: () {
+        if (ref.mounted) ref.read(dataRevisionProvider.notifier).bump();
+      },
     ));
 
 final eventServiceProvider = Provider<EventService>((ref) => EventService(

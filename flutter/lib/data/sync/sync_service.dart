@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show Color;
 
 import 'package:googleapis/calendar/v3.dart' as gcal;
@@ -44,6 +45,7 @@ class SyncService {
     this.googlePastWindow = const Duration(days: 180),
     this.googleFutureWindow = const Duration(days: 730),
     this.now = DateTime.now,
+    this.onChanged,
   })  : credentials = credentials ?? InMemoryCredentialStore(),
         caldavClientFactory = caldavClientFactory ?? _defaultCalDavClient;
 
@@ -54,7 +56,8 @@ class SyncService {
   final CalDavClientFactory caldavClientFactory;
 
   /// Shared with the event writer, so that a change is sent only once.
-  late final CalDavSync caldav = CalDavSync(repository: repository, connect: calDavClientFor);
+  late final CalDavSync caldav =
+      CalDavSync(repository: repository, connect: calDavClientFor, onLateAnswer: onChanged);
 
   /// Default reminders of each Google calendar (from the calendar list).
   final Map<String, List<Reminder>> _googleDefaults = {};
@@ -68,6 +71,15 @@ class SyncService {
 
   /// The current time.
   final DateTime Function() now;
+
+  /// Called when a server that is slow to answer changes the data after the
+  /// method that called it has returned.
+  final void Function()? onChanged;
+
+  /// Accounts created by a connection that is not finished, with the last
+  /// attempt to connect to each: when an attempt is given up, it must not
+  /// remove the account that the next one uses.
+  final _connecting = <String, Object>{};
 
   // ---------------------------------------------------------------------------
   // Creating sources
@@ -163,17 +175,25 @@ class SyncService {
   }
 
   /// Connects to a CalDAV server, stores the password securely and imports
-  /// the account's calendars. Nothing is saved if the connection fails. An
-  /// account that is already there only gets the new password.
+  /// the account's calendars. Nothing is saved if the connection fails, or if
+  /// the user gives up in the meantime ([isCancelled]). An account that is
+  /// already there only gets the new password.
   Future<CalendarSource> addCalDavAccount({
     required String serverUrl,
     required String username,
     required String password,
+    bool Function()? isCancelled,
   }) async {
+    void checkCancelled() {
+      if (isCancelled?.call() ?? false) throw CalDavException('Cancelled');
+    }
+
+    final attempt = Object();
     final login = username.trim();
     final client = caldavClientFactory(login, password);
     try {
       final account = await client.discover(serverUrl);
+      checkCancelled();
       final home = account.home.toString();
       final known = (await repository.getSources())
           .where((s) =>
@@ -189,17 +209,26 @@ class SyncService {
             url: home,
             username: login,
           );
+      if (known == null || _connecting.containsKey(source.id)) _connecting[source.id] = attempt;
       await credentials.write(CredentialStore.caldavPasswordKey(source.id), password);
       if (known == null) await repository.upsertSource(source);
       try {
-        await _recordingErrors(source, () => _syncCalDav(source, client, calendars: account.calendars));
-      } on PartialSyncException {
-        // The account works; the error is shown next to it.
+        try {
+          await _recordingErrors(source, () => _syncCalDav(source, client, calendars: account.calendars));
+        } on PartialSyncException {
+          // The account works; the error is shown next to it.
+        }
+        final stored = (await repository.getSource(source.id))!;
+        checkCancelled();
+        _connecting.remove(source.id);
+        return stored;
       } catch (_) {
-        if (known == null) await removeSource(source);
+        if (_connecting[source.id] == attempt) {
+          _connecting.remove(source.id);
+          await removeSource(source);
+        }
         rethrow;
       }
-      return (await repository.getSource(source.id))!;
     } finally {
       client.close();
     }
@@ -282,7 +311,24 @@ class SyncService {
     if (source?.type == SourceType.caldav) {
       await _withClient(source!, (client) => client.deleteCalendar(Uri.parse(cal.remoteId!)));
     }
+    final released = await caldav.releaseCalendars({cal.id});
     await repository.deleteCalendar(cal.id);
+    await _showAgain(released);
+  }
+
+  /// Downloads the events that `CalDavSync.releaseCalendars` gave back to
+  /// [calendarIds]. Offline, the next synchronisation will.
+  Future<void> _showAgain(Set<String> calendarIds) async {
+    final sourceIds = {
+      for (final c in await repository.getCalendars())
+        if (calendarIds.contains(c.id)) c.sourceId
+    };
+    for (final s in await repository.getSources()) {
+      if (!sourceIds.contains(s.id)) continue;
+      final sync = _syncAfterChange(s);
+      await sync.timeout(caldav.patience,
+          onTimeout: () => unawaited(sync.whenComplete(() => onChanged?.call())));
+    }
   }
 
   /// Whether the account's password can be changed from the app (TimeFix
@@ -322,8 +368,15 @@ class SyncService {
     final changes = await repository.pendingChanges();
     if (changes.isEmpty) return const PendingChanges();
     final calendars = {for (final c in await repository.getCalendars()) c.id: c};
+    final waiting = changes.where((c) => !c.conflict);
+    final bySource = <String, int>{};
+    for (final c in waiting) {
+      final sourceId = calendars[c.ref.calendarId]?.sourceId;
+      if (sourceId != null) bySource[sourceId] = (bySource[sourceId] ?? 0) + 1;
+    }
     return PendingChanges(
-      waiting: changes.where((c) => !c.conflict).length,
+      waiting: waiting.length,
+      waitingBySource: bySource,
       conflicts: [
         for (final c in changes)
           if (c.conflict && calendars[c.ref.calendarId] != null)
@@ -362,7 +415,12 @@ class SyncService {
         await google.signOut();
       } catch (_) {}
     }
+    final released = await caldav.releaseCalendars({
+      for (final c in await repository.getCalendars())
+        if (c.sourceId == source.id) c.id
+    });
     await repository.deleteSource(source.id);
+    await _showAgain(released);
   }
 
   // ---------------------------------------------------------------------------

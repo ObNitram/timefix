@@ -1818,6 +1818,12 @@ abstract class AppLocalizations {
   /// **'Modifié sur cet appareil, supprimé sur le serveur'**
   String get conflictTheirsDeleted;
 
+  /// No description provided for @conflictBothGone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déplacé sur cet appareil, déplacé ou supprimé sur le serveur'**
+  String get conflictBothGone;
+
   /// No description provided for @conflictKeepMine.
   ///
   /// In fr, this message translates to:

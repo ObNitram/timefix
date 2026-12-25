@@ -146,7 +146,12 @@ class SqliteCalendarRepository implements CalendarRepository {
     // Title, location and description in lower case without accents.
     batch.execute('ALTER TABLE events ADD COLUMN search_text TEXT');
     batch.execute('CREATE INDEX idx_events_remote ON events(calendar_id, remote_id)');
+    // With an index on `href` alone, SQLite prefers the one above and reads
+    // the whole calendar for each resource.
+    batch.execute('DROP INDEX IF EXISTS idx_events_href');
+    batch.execute('CREATE INDEX idx_events_resource ON events(calendar_id, href)');
     batch.execute('ALTER TABLE calendars ADD COLUMN collection_token TEXT');
+    batch.execute('ALTER TABLE calendars ADD COLUMN sent_since_sync TEXT');
     // One event row per modified occurrence, but a single text for the series:
     // it has its own table.
     batch.execute('''
@@ -442,11 +447,7 @@ class SqliteCalendarRepository implements CalendarRepository {
       _db.transaction((txn) => action(_SqliteResourceTransaction(this, txn)));
 
   @override
-  Future<List<PendingChange>> pendingChanges() async => [
-        for (final r in await _db.query('pending_changes',
-            columns: _SqliteResourceTransaction.pendingColumns, orderBy: 'id'))
-          _SqliteResourceTransaction.pendingFromRow(r),
-      ];
+  Future<List<PendingChange>> pendingChanges() => _SqliteResourceTransaction.readPending(_db);
 
   @override
   Future<Set<String>> pendingEventIds() async => {
@@ -623,6 +624,11 @@ class _SqliteResourceTransaction implements ResourceTransaction {
         theirsEtag: r['theirs_etag'] as String?,
       );
 
+  static Future<List<PendingChange>> readPending(DatabaseExecutor db) async => [
+        for (final r in await db.query('pending_changes', columns: pendingColumns, orderBy: 'id'))
+          pendingFromRow(r),
+      ];
+
   /// Reads a text in pieces: Android cannot return a row larger than 2 MB
   /// (an event with an attached file).
   Future<String?> _readText(String table, String column, ResourceRef ref) async {
@@ -737,17 +743,31 @@ class _SqliteResourceTransaction implements ResourceTransaction {
       };
 
   @override
+  Future<List<PendingChange>> pendingChanges() => readPending(_txn);
+
+  @override
   Future<SyncMarkers?> markers(String calendarId) async {
     final row = (await _txn.query('calendars',
-            columns: ['sync_token', 'collection_token'], where: 'id = ?', whereArgs: [calendarId]))
+            columns: ['sync_token', 'collection_token', 'sent_since_sync'],
+            where: 'id = ?',
+            whereArgs: [calendarId]))
         .firstOrNull;
     return row == null
         ? null
-        : (ctag: row['sync_token'] as String?, syncToken: row['collection_token'] as String?);
+        : (
+            ctag: row['sync_token'] as String?,
+            syncToken: row['collection_token'] as String?,
+            sent: {...?(row['sent_since_sync'] as String?)?.split('\n')},
+          );
   }
 
   @override
   Future<void> setMarkers(String calendarId, SyncMarkers markers) => _txn.update(
-      'calendars', {'sync_token': markers.ctag, 'collection_token': markers.syncToken},
+      'calendars',
+      {
+        'sync_token': markers.ctag,
+        'collection_token': markers.syncToken,
+        'sent_since_sync': markers.sent.isEmpty ? null : markers.sent.join('\n'),
+      },
       where: 'id = ?', whereArgs: [calendarId]);
 }

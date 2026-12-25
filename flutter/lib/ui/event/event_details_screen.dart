@@ -50,7 +50,7 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
   /// Runs a change made by the user. [change] returns true to close the
   /// details.
   Future<void> _run(Future<bool> Function() change) async {
-    _changing = true;
+    setState(() => _changing = true);
     var close = false;
     try {
       close = await change();
@@ -58,6 +58,7 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
       _changing = false;
     }
     if (!mounted) return;
+    setState(() {});
     if (close) {
       Navigator.of(context).pop();
     } else {
@@ -125,13 +126,13 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
             IconButton(
               tooltip: l10n.edit,
               icon: const Icon(Icons.edit_outlined),
-              onPressed: () => _edit(occurrence),
+              onPressed: _changing ? null : () => _edit(occurrence),
             ),
           if (editable)
             IconButton(
               tooltip: l10n.delete,
               icon: const Icon(Icons.delete_outline),
-              onPressed: () => _delete(occurrence),
+              onPressed: _changing ? null : () => _delete(occurrence),
             ),
         ],
       ),

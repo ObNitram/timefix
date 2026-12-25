@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:timefix/core/date_utils.dart';
+import 'package:timefix/data/caldav/caldav_client.dart';
 import 'package:timefix/data/calendar_repository.dart';
 import 'package:timefix/data/credentials.dart';
 import 'package:timefix/data/db/sqlite_calendar_repository.dart';
@@ -41,15 +43,18 @@ void withEachRepository(void Function(Future<CalendarRepository> Function() open
   group('memory:', () => body(() async => InMemoryCalendarRepository()));
 }
 
-/// A device with the app, connected to [server].
+/// A device with the app, connected to [server] (and to others: see [connect]).
 class CalDavDevice {
-  CalDavDevice(this.repo, this.server, {FakeGoogleGateway? google}) : google = google ?? FakeGoogleGateway() {
+  CalDavDevice(this.repo, this.server, {FakeGoogleGateway? google, void Function()? onChanged})
+      : google = google ?? FakeGoogleGateway() {
     sync = SyncService(
       repository: repo,
       ical: IcalService(),
       google: this.google,
       credentials: credentials,
-      caldavClientFactory: (user, password) => server.client(user, password),
+      caldavClientFactory: (user, password) =>
+          CalDavClient(username: user, password: password, client: MockClient(_handle)),
+      onChanged: onChanged,
     );
     events = EventService(repository: repo, google: this.google, sync: sync);
   }
@@ -61,8 +66,17 @@ class CalDavDevice {
   late final SyncService sync;
   late final EventService events;
 
-  Future<CalendarSource> connect() =>
-      sync.addCalDavAccount(serverUrl: server.host, username: server.user, password: server.password);
+  final _servers = <String, FakeCalDavServer>{};
+
+  Future<http.Response> _handle(http.Request r) => (_servers[r.url.host] ?? server).handle(r);
+
+  /// Adds the account of [to] ([server] by default).
+  Future<CalendarSource> connect({FakeCalDavServer? to, bool Function()? isCancelled}) {
+    to ??= server;
+    _servers[Uri.parse(to.host).host] = to;
+    return sync.addCalDavAccount(
+        serverUrl: to.host, username: to.user, password: to.password, isCancelled: isCancelled);
+  }
 
   /// The CalDAV account, as stored now.
   Future<CalendarSource> account() async =>

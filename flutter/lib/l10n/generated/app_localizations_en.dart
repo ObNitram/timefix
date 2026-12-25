@@ -1202,6 +1202,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Changed on this device, deleted on the server';
 
   @override
+  String get conflictBothGone =>
+      'Moved on this device, moved or deleted on the server';
+
+  @override
   String get conflictKeepMine => 'Keep my version';
 
   @override

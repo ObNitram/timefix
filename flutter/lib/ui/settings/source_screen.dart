@@ -175,7 +175,7 @@ class _SourceScreenState extends ConsumerState<SourceScreen> {
     final isLocal = source.type == SourceType.local;
     final isCalDav = source.type == SourceType.caldav;
     final pending = isCalDav ? ref.watch(pendingChangesProvider).value : null;
-    final waiting = pending?.waiting ?? 0;
+    final waiting = pending?.waitingBySource[source.id] ?? 0;
     final conflicts = pending?.conflicts.where((c) => c.calendar.sourceId == source.id).length ?? 0;
     final canChangePassword = isCalDav && (ref.watch(_passwordChangeProvider(source.id)).value ?? false);
     final error = source.lastError;

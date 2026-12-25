@@ -54,9 +54,14 @@ class PendingChange {
   /// change when it has another one.
   final String? baseEtag;
 
-  /// Contents that may have reached the server although it never answered.
-  /// Finding one of them there is not a conflict.
+  /// Contents that may have reached the server although it never answered
+  /// ([deletion] when it was asked to delete the resource). Finding one of
+  /// them there is not a conflict. A content is there twice when it was sent
+  /// more than once.
   final List<String> sent;
+
+  /// Stands for "no resource" in [sent].
+  static const deletion = '';
 
   /// New resources made by the same operation (end of a series cut in two,
   /// copy in another calendar). They are sent first, so that a failure in
@@ -75,17 +80,26 @@ class PendingChange {
   final String? theirs;
   final String? theirsEtag;
 
+  /// A resource created on this device that the server surely never heard of.
+  bool get neverSent => isNew && sent.isEmpty;
+
+  int timesSent(String content) => sent.where((s) => s == content).length;
+
+  /// The same change made on the same version of the server.
+  bool hasSameBase(PendingChange other) => isNew == other.isNew && baseEtag == other.baseEtag;
+
   PendingChange withId(int id) => _copy(id: id);
   PendingChange withSent(List<String> sent) => _copy(sent: sent);
+  PendingChange withCreatedWith(Iterable<ResourceRef> refs) => _copy(createdWith: {...refs}.toList());
 
-  PendingChange _copy({int? id, List<String>? sent}) => PendingChange(
+  PendingChange _copy({int? id, List<String>? sent, List<ResourceRef>? createdWith}) => PendingChange(
         id: id ?? this.id,
         ref: ref,
         deleted: deleted,
         isNew: isNew,
         baseEtag: baseEtag,
         sent: sent ?? this.sent,
-        createdWith: createdWith,
+        createdWith: createdWith ?? this.createdWith,
         title: title,
         start: start,
         conflict: conflict,
@@ -132,10 +146,14 @@ class ResourceState {
   final StoredResource? resource;
   final List<CalendarEvent> events;
   final PendingChange? pending;
+
+  /// The text to have on the server, or [PendingChange.deletion].
+  String get content => resource?.ics ?? PendingChange.deletion;
 }
 
-/// Markers of the last complete download of a calendar.
-typedef SyncMarkers = ({String? ctag, String? syncToken});
+/// Markers of the last complete download of a calendar, and the resources
+/// written on the server by this device since then.
+typedef SyncMarkers = ({String? ctag, String? syncToken, Set<String> sent});
 
 /// Reads and writes on the resources of this device, all or nothing. See
 /// `CalendarRepository.resourceTransaction`.
@@ -152,6 +170,9 @@ abstract class ResourceTransaction {
 
   /// Resources of a calendar with a change waiting or in conflict.
   Future<Set<String>> pendingHrefs(String calendarId);
+
+  /// Same as `CalendarRepository.pendingChanges`.
+  Future<List<PendingChange>> pendingChanges();
 
   /// Null when the calendar no longer exists.
   Future<SyncMarkers?> markers(String calendarId);

@@ -286,6 +286,7 @@
   "conflictBothChanged": "Changed on this device and on the server",
   "conflictMineDeleted": "Deleted on this device, changed on the server",
   "conflictTheirsDeleted": "Changed on this device, deleted on the server",
+  "conflictBothGone": "Moved on this device, moved or deleted on the server",
   "conflictKeepMine": "Keep my version",
   "conflictKeepTheirs": "Keep the server's",
   "conflictDeleteAnyway": "Delete anyway",

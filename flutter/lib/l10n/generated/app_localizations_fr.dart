@@ -1216,6 +1216,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Modifié sur cet appareil, supprimé sur le serveur';
 
   @override
+  String get conflictBothGone =>
+      'Déplacé sur cet appareil, déplacé ou supprimé sur le serveur';
+
+  @override
   String get conflictKeepMine => 'Garder ma version';
 
   @override

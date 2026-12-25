@@ -25,17 +25,23 @@ class SyncConflict {
   final String title;
   final DateTime? start;
 
-  /// The event was deleted on this device / on the server.
+  /// The event was deleted, or moved, on this device / on the server.
   final bool mineDeleted;
   final bool theirsDeleted;
 }
 
 /// Changes waiting to be sent to CalDAV servers.
 class PendingChanges {
-  const PendingChanges({this.waiting = 0, this.conflicts = const [], this.eventIds = const {}});
+  const PendingChanges({
+    this.waiting = 0,
+    this.waitingBySource = const {},
+    this.conflicts = const [],
+    this.eventIds = const {},
+  });
 
-  /// Number of events to send.
+  /// Number of events to send, in all and by account.
   final int waiting;
+  final Map<String, int> waitingBySource;
 
   /// Changes the user must decide on.
   final List<SyncConflict> conflicts;

@@ -36,6 +36,9 @@ class FakeSyncService extends SyncService {
   /// When set, [addCalDavAccount] ends with it.
   Completer<void>? connection;
 
+  /// What each connection was given to know that the user gave up.
+  final cancelled = <bool Function()>[];
+
   Future<void> _call(String call) async {
     calls.add(call);
     final f = failure;
@@ -79,7 +82,11 @@ class FakeSyncService extends SyncService {
 
   @override
   Future<CalendarSource> addCalDavAccount(
-      {required String serverUrl, required String username, required String password}) async {
+      {required String serverUrl,
+      required String username,
+      required String password,
+      bool Function()? isCancelled}) async {
+    if (isCancelled != null) cancelled.add(isCancelled);
     await _call('connect $serverUrl $username');
     await connection?.future;
     return addServer(repository, id: 'new', username: username);
@@ -343,20 +350,25 @@ void main() {
             conflict(1, 'Réunion'),
             conflict(2, 'Dentiste', mineDeleted: true),
             conflict(3, 'Sport', theirsDeleted: true),
+            conflict(4, 'Cinéma', mineDeleted: true, theirsDeleted: true),
           ]));
-      await tap(tester, find.text('3 modifications à vérifier'));
+      await tap(tester, find.text('4 modifications à vérifier'));
       expect(find.text('Modifié sur cet appareil et sur le serveur'), findsOneWidget);
-      expect(find.text('Jeudi 23 juillet · Travail'), findsNWidgets(3));
+      expect(find.text('Jeudi 23 juillet · Travail'), findsNWidgets(4));
+      expect(find.text('Déplacé sur cet appareil, déplacé ou supprimé sur le serveur'), findsOneWidget);
       await tap(tester, find.text('Garder ma version').first);
       expect(find.text('Réunion'), findsNothing);
       await tap(tester, find.text('Supprimer quand même'));
       await tap(tester, find.text('Accepter la suppression'));
-      expect(sync.calls, ['resolve 1 mine', 'resolve 2 mine', 'resolve 3 theirs']);
+      await tap(tester, find.text('Garder celle du serveur'));
+      expect(sync.calls, ['resolve 1 mine', 'resolve 2 mine', 'resolve 3 theirs', 'resolve 4 theirs']);
       expect(find.text('Rien à vérifier'), findsOneWidget);
     });
 
     testWidgets('removing an account warns about the changes that would be lost', (tester) async {
-      final repo = await openServer(tester, pending: const PendingChanges(waiting: 2));
+      // Three others belong to another account.
+      final repo = await openServer(tester,
+          pending: const PendingChanges(waiting: 5, waitingBySource: {'server': 2, 'other': 3}));
       expect(find.text("2 modifications en attente d'envoi"), findsOneWidget);
       await tap(tester, find.text('Supprimer la source'));
       expect(find.textContaining('2 modifications pas encore envoyées seront perdues.'), findsOneWidget);
@@ -472,6 +484,22 @@ void main() {
         expect(sync.calls.last, 'remove new');
       }
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('each connection knows whether the user gave it up', (tester) async {
+      await start(tester);
+      await openScreen(tester, const CalDavAccountScreen());
+      await fill(tester);
+      sync.connection = Completer<void>();
+      for (var i = 0; i < 2; i++) {
+        await tester.tap(find.widgetWithText(FilledButton, 'Se connecter'));
+        await tester.pump();
+        if (i == 0) await tester.tap(find.text('Annuler'));
+        await tester.pump();
+      }
+      expect([for (final c in sync.cancelled) c()], [true, false]);
+      sync.connection!.complete();
+      await tester.pumpAndSettle();
     });
 
     testWidgets('the same iCal link is not added twice', (tester) async {

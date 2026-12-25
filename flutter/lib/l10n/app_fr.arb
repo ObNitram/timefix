@@ -742,6 +742,7 @@
   "conflictBothChanged": "Modifié sur cet appareil et sur le serveur",
   "conflictMineDeleted": "Supprimé sur cet appareil, modifié sur le serveur",
   "conflictTheirsDeleted": "Modifié sur cet appareil, supprimé sur le serveur",
+  "conflictBothGone": "Déplacé sur cet appareil, déplacé ou supprimé sur le serveur",
   "conflictKeepMine": "Garder ma version",
   "conflictKeepTheirs": "Garder celle du serveur",
   "conflictDeleteAnyway": "Supprimer quand même",

@@ -127,6 +127,11 @@ def running():
     return shell(f'pidof {APP}', check=False).strip()
 
 
+def in_memory():
+    """Whether Android keeps the app as the user left it."""
+    return re.search(rf'Hist +#\d+: ActivityRecord\{{.*{APP}/\.MainActivity', shell('dumpsys activity activities'))
+
+
 def open_app():
     shell(f'am start -W -n {APP}/.MainActivity')
 

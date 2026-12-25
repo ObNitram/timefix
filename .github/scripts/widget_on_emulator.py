@@ -11,9 +11,9 @@ import struct
 import time
 from datetime import timedelta
 
-from emulator import (APK, APP, adb, become_root, bounds, calendar_path, children, close_app, label, nodes, now,
-                      prepare_phone, put_event, refresh_in_background, request, restart_phone, run, screenshot,
-                      set_clock, shell, shown, sign_in, tap, tap_on, wait_for)
+from emulator import (APK, APP, adb, become_root, bounds, calendar_path, children, close_app, in_memory, label, nodes,
+                      now, open_app, prepare_phone, put_event, refresh_in_background, request, restart_phone, run,
+                      screenshot, set_clock, shell, shown, sign_in, tap, tap_on, wait_for)
 
 
 def add_event(title, day, hour, hours=1, *lines):
@@ -141,6 +141,18 @@ def taps(today):
     screenshot('6-new-event')
 
 
+def back():
+    print('"Back" leaves the app as "Home" does', flush=True)
+    close_app()
+    open_app()
+    wait_for('the calendar', lambda: shown('Open menu'), 90)
+    shell('input keyevent BACK')
+    go_to_widget()
+    # Destroyed, it could be in the middle of a change.
+    time.sleep(5)
+    wait_for('the app is still there', in_memory, 1)
+
+
 def background(today):
     print('Another device changes the calendar while the app is closed', flush=True)
     close_app()
@@ -193,6 +205,7 @@ def main():
     shows_the_week(today)
     arrows()
     taps(today)
+    back()
     background(today)
     dark_mode()
     restart()

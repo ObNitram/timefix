@@ -2,6 +2,9 @@ import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sig
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
 
+import '../caldav/caldav_client.dart' show wasNeverSent;
+import 'time_limited_client.dart';
+
 /// Client ids are injected at build time:
 /// `flutter run --dart-define=GOOGLE_SERVER_CLIENT_ID=... --dart-define=GOOGLE_IOS_CLIENT_ID=...`
 const _serverClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
@@ -33,6 +36,14 @@ class GoogleAccountMismatchException implements Exception {
   String toString() => 'Signed in to Google as $actual instead of $expected';
 }
 
+/// True when Google surely did not do the request that failed with [e]. After
+/// a lost connection, a timeout or an error of the server, it may have.
+bool wasRefusedByGoogle(Object e) => switch (e) {
+      gcal.DetailedApiRequestError(:final status?) => status >= 400 && status < 500 && status != 408,
+      GoogleAuthRequiredException() || GoogleAccountMismatchException() || GoogleSignInException() => true,
+      _ => wasNeverSent(e),
+    };
+
 /// Abstraction over the Google Calendar API so the sync logic can be tested.
 abstract class GoogleCalendarGateway {
   /// Interactive sign-in. Returns the account e-mail.
@@ -46,6 +57,11 @@ abstract class GoogleCalendarGateway {
   Future<List<gcal.Event>> listEvents(
       String calendarId, DateTime timeMin, DateTime timeMax,
       {bool interactive = false});
+
+  /// One event by its id: a series with its rule, or an event out of the
+  /// downloaded period. Fails with a [gcal.DetailedApiRequestError] (404 or
+  /// 410) when there is none.
+  Future<gcal.Event> getEvent(String calendarId, String eventId, {bool interactive = false});
   Future<gcal.Event> insertEvent(String calendarId, gcal.Event event);
   Future<gcal.Event> patchEvent(String calendarId, String eventId, gcal.Event event);
   Future<void> deleteEvent(String calendarId, String eventId);
@@ -77,7 +93,7 @@ class GoogleCalendarService implements GoogleCalendarGateway {
     final account = await GoogleSignIn.instance.authenticate(scopeHint: scopes);
     _account = account;
     final authz = await account.authorizationClient.authorizeScopes(scopes);
-    _api = gcal.CalendarApi(authz.authClient(scopes: scopes));
+    _api = gcal.CalendarApi(TimeLimitedClient(authz.authClient(scopes: scopes)));
     return account.email;
   }
 
@@ -111,7 +127,7 @@ class GoogleCalendarService implements GoogleCalendarGateway {
       if (!interactive) throw GoogleAuthRequiredException();
       authz = await account.authorizationClient.authorizeScopes(scopes);
     }
-    return _api = gcal.CalendarApi(authz.authClient(scopes: scopes));
+    return _api = gcal.CalendarApi(TimeLimitedClient(authz.authClient(scopes: scopes)));
   }
 
   /// Runs [call]; on an expired token, drops the cached client and retries once.
@@ -161,6 +177,10 @@ class GoogleCalendarService implements GoogleCalendarGateway {
         } while (token != null);
         return result;
       });
+
+  @override
+  Future<gcal.Event> getEvent(String calendarId, String eventId, {bool interactive = false}) =>
+      _withRetry(interactive, (api) => api.events.get(calendarId, eventId));
 
   @override
   Future<gcal.Event> insertEvent(String calendarId, gcal.Event event) =>

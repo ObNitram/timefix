@@ -2,7 +2,6 @@ package com.obnitram.timefix
 
 import android.app.KeyguardManager
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -31,8 +30,13 @@ class MainActivity : FlutterActivity() {
     private var cover: View? = null
     private val handler = Handler(Looper.getMainLooper())
     private val ringTimeout = Runnable { endRing() }
+    private var launchRequests: LaunchRequests? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Restored, or opened from the list of recent apps: the notification
+        // or the file that first opened the app was handled long ago.
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState != null || fromHistory) setIntent(Intent(this, MainActivity::class.java))
         super.onCreate(savedInstanceState)
         onRingIntent(intent)
     }
@@ -41,10 +45,22 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         onRingIntent(intent)
+        launchRequests?.onIntent(intent)
+    }
+
+    /**
+     * "Back" on the calendar leaves the app as "Home" does. Otherwise it would
+     * be destroyed, maybe while it saves events, and the user could open it
+     * again before that. Flutter calls this up to Android 15; later, Android
+     * does, unless the app was opened by the launcher.
+     */
+    override fun finish() {
+        if (!isTaskRoot || !moveTaskToBack(true)) super.finish()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(ringTimeout)
+        launchRequests = null
         super.onDestroy()
     }
 
@@ -71,7 +87,7 @@ class MainActivity : FlutterActivity() {
         val id = i.getIntExtra("notificationId", Int.MIN_VALUE)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         return nm.activeNotifications.any { sbn ->
-            sbn.id == id && sbn.notification.channelId?.startsWith(RING_CHANNEL_PREFIX) == true
+            sbn.id == id && sbn.tag == null && sbn.notification.channelId?.startsWith(RING_CHANNEL_PREFIX) == true
         }
     }
 
@@ -125,6 +141,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        launchRequests = LaunchRequests(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "timefix/reminders")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -144,19 +161,6 @@ class MainActivity : FlutterActivity() {
                         if (call.argument<Boolean>("background") == true) moveTaskToBack(true)
                         result.success(null)
                     }
-                    // Pending alarms of flutter_local_notifications still
-                    // exist (they are dropped when the app is force-stopped).
-                    "areScheduled" -> {
-                        val ids = call.argument<List<Int>>("ids") ?: emptyList()
-                        val receiver = Intent().setClassName(this, SCHEDULED_RECEIVER)
-                        val flags = PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                        result.success(ids.all { PendingIntent.getBroadcast(this, it, receiver, flags) != null })
-                    }
-                    "canUseFullScreenIntent" -> result.success(
-                        Build.VERSION.SDK_INT < 34 ||
-                            (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                                .canUseFullScreenIntent()
-                    )
                     else -> result.notImplemented()
                 }
             }
@@ -165,8 +169,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         const val RING_PREFIX = "ring:"
         const val RING_CHANNEL_PREFIX = "timefix_ring_"
-        const val SCHEDULED_RECEIVER =
-            "com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
         /** Background colour of the Dart ringing screen (0xFF0B1F3A). */
         const val RING_BACKGROUND = 0xFF0B1F3A.toInt()
         /** Cold start included: DB, notifications plugin, first frame. */

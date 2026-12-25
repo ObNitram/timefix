@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/reminders/background_refresh.dart';
 import '../data/reminders/reminder_platform.dart';
 import '../data/reminders/reminder_service.dart';
+import 'clock.dart';
 import 'providers.dart';
 import 'reminder_settings.dart';
 import 'settings.dart';
@@ -14,7 +16,23 @@ final reminderServiceProvider = Provider<ReminderService>((ref) => ReminderServi
       repository: ref.watch(repositoryProvider),
       prefs: ref.watch(sharedPreferencesProvider),
       settings: () => ref.read(reminderSettingsProvider),
+      clock: ref.watch(clockProvider),
     ));
+
+/// Work done while the app is closed (overridden in main()).
+final backgroundRefreshProvider = Provider<BackgroundRefresh>((ref) => NoBackgroundRefresh());
+
+/// Permission the user does not want to be reminded of until the app is
+/// started again.
+class PostponedPermission extends Notifier<ReminderPermission?> {
+  @override
+  ReminderPermission? build() => null;
+
+  void postpone(ReminderPermission permission) => state = permission;
+}
+
+final postponedPermissionProvider =
+    NotifierProvider<PostponedPermission, ReminderPermission?>(PostponedPermission.new);
 
 /// Permission states, refreshed with `ref.invalidate`.
 final reminderPermissionsProvider =

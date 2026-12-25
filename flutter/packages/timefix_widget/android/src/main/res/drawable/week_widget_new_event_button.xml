@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Smaller than the area that can be touched. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetTop="7dp"
+    android:insetBottom="7dp">
+    <ripple android:color="@color/week_widget_ripple">
+        <item>
+            <shape>
+                <solid android:color="@color/week_widget_button" />
+                <corners android:radius="12dp" />
+            </shape>
+        </item>
+    </ripple>
+</inset>

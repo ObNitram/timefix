@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/week_widget_place"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/week_widget_item"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:foreground="@drawable/week_widget_ripple"
+        android:src="@drawable/week_widget_block" />
+
+    <TextView
+        android:id="@+id/week_widget_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:breakStrategy="simple"
+        android:fallbackLineSpacing="false"
+        android:fontFamily="sans-serif-medium"
+        android:hyphenationFrequency="normal"
+        android:importantForAccessibility="no"
+        android:includeFontPadding="false"
+        android:textColor="@color/week_widget_text" />
+</FrameLayout>

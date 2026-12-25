@@ -3,14 +3,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/colors.dart';
 import '../../data/caldav/caldav_client.dart';
-import '../../data/google/google_calendar_service.dart';
 import '../../data/ical/ical_service.dart';
+import '../../data/sync/sync_service.dart';
+import '../../domain/models.dart';
 import '../../state/providers.dart';
+import '../errors.dart';
 import '../format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/form_dialogs.dart';
 
-/// Lets the user pick which kind of calendar source to add.
+/// Lets the user pick which kind of calendar source to add. Closes with true
+/// once one was added.
 class AddCalendarScreen extends ConsumerStatefulWidget {
   const AddCalendarScreen({super.key});
 
@@ -21,33 +25,45 @@ class AddCalendarScreen extends ConsumerStatefulWidget {
 class _AddCalendarScreenState extends ConsumerState<AddCalendarScreen> {
   bool _busy = false;
 
+  void _added() {
+    showSnack(context, context.l10n.calendarAdded);
+    Navigator.pop(context, true);
+  }
+
+  Future<void> _open(Widget screen) async {
+    final added = await Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => screen));
+    if (added == true && mounted) _added();
+  }
+
   Future<void> _addGoogle() async {
-    final l10n = context.l10n;
     setState(() => _busy = true);
+    final revision = ref.read(dataRevisionProvider.notifier);
+    Object? error;
     try {
       await ref.read(syncServiceProvider).addGoogleAccount();
-      ref.read(dataRevisionProvider.notifier).bump();
-      if (!mounted) return;
-      showSnack(context, l10n.calendarAdded);
-      Navigator.pop(context);
-    } on GoogleAccountLimitException catch (e) {
-      if (mounted) showSnack(context, describeError(context, e));
     } catch (e) {
-      if (mounted) showSnack(context, l10n.googleError('$e'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      error = e;
+    }
+    // The account may have been saved even if its first download failed.
+    revision.bump();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (error == null) {
+      _added();
+    } else if (classifyError(error) != ErrorKind.cancelled) {
+      showSnack(context, describeError(context, error));
     }
   }
 
   Future<void> _addLocal() async {
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (_) => const _LocalCalendarDialog(),
-    );
-    if (created == true && mounted) {
-      showSnack(context, context.l10n.calendarAdded);
-      Navigator.pop(context);
-    }
+    final result =
+        await askNewCalendar(context, title: context.l10n.sourceLocal, color: calendarPalette[4].color);
+    if (result == null || !mounted) return;
+    final revision = ref.read(dataRevisionProvider.notifier);
+    final ok = await runGuarded(
+        context, () => ref.read(syncServiceProvider).addLocalCalendar(result.name, result.color));
+    revision.bump();
+    if (ok && mounted) _added();
   }
 
   @override
@@ -67,26 +83,22 @@ class _AddCalendarScreenState extends ConsumerState<AddCalendarScreen> {
         child: ListView(
           children: [
             ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.link)),
-              title: Text(l10n.sourceIcal),
-              subtitle: Text(l10n.sourceIcalSubtitle),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => const IcalSubscriptionScreen(),
-              )),
-            ),
-            ListTile(
               leading: const CircleAvatar(child: Icon(Icons.dns_outlined)),
               title: Text(l10n.sourceCalDav),
               subtitle: Text(l10n.sourceCalDavSubtitle),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => const CalDavAccountScreen(),
-              )),
+              onTap: () => _open(const CalDavAccountScreen()),
             ),
             ListTile(
               leading: const CircleAvatar(child: Text('G', style: TextStyle(fontWeight: FontWeight.bold))),
               title: Text(l10n.sourceGoogle),
               subtitle: Text(l10n.sourceGoogleSubtitle),
               onTap: _addGoogle,
+            ),
+            ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.link)),
+              title: Text(l10n.sourceIcal),
+              subtitle: Text(l10n.sourceIcalSubtitle),
+              onTap: () => _open(const IcalSubscriptionScreen()),
             ),
             ListTile(
               leading: const CircleAvatar(child: Icon(Icons.phone_android)),
@@ -106,63 +118,88 @@ class _AddCalendarScreenState extends ConsumerState<AddCalendarScreen> {
   }
 }
 
-class _LocalCalendarDialog extends ConsumerStatefulWidget {
-  const _LocalCalendarDialog();
+/// Adds a source that is first downloaded, which can take a while: the user
+/// can give up at any time.
+mixin _SourceForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+  /// Number of the current attempt. Requests cannot be stopped once sent: the
+  /// result of an attempt the user gave up is undone.
+  int _attempt = 0;
+  bool _busy = false;
+  String? _error;
 
-  @override
-  ConsumerState<_LocalCalendarDialog> createState() => _LocalCalendarDialogState();
-}
-
-class _LocalCalendarDialogState extends ConsumerState<_LocalCalendarDialog> {
-  final _name = TextEditingController();
-  Color _color = calendarPalette[4].color;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
+  Future<void> _connect(
+      Future<CalendarSource> Function(SyncService sync, bool Function() isCancelled) add) async {
+    final sync = ref.read(syncServiceProvider);
+    final revision = ref.read(dataRevisionProvider.notifier);
+    final attempt = ++_attempt;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    CalendarSource? added;
+    Object? error;
+    try {
+      added = await add(sync, () => !mounted || attempt != _attempt);
+    } catch (e) {
+      error = e;
+    }
+    if (!mounted || attempt != _attempt) {
+      if (added != null) await sync.removeSource(added);
+      revision.bump();
+      return;
+    }
+    // The account may have been saved even if its first download failed.
+    revision.bump();
+    if (error == null) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      _busy = false;
+      _error = switch (classifyError(error!)) {
+        // The answer of a website that has no calendar.
+        ErrorKind.notFound || ErrorKind.rejected => context.l10n.errorNotACalendar,
+        _ => describeError(context, error),
+      };
+    });
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return AlertDialog(
-      title: Text(l10n.sourceLocal),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _name,
-              autofocus: true,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(labelText: l10n.name),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 16),
-            ColorSwatchRow(selected: _color, onSelected: (c) => setState(() => _color = c)),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel)),
-        TextButton(
-          onPressed: _name.text.trim().isEmpty
-              ? null
-              : () async {
-                  await ref.read(syncServiceProvider).addLocalCalendar(_name.text.trim(), _color);
-                  ref.read(dataRevisionProvider.notifier).bump();
-                  if (context.mounted) Navigator.pop(context, true);
-                },
-          child: Text(l10n.create),
-        ),
-      ],
-    );
-  }
+  void _giveUp() => setState(() {
+        _attempt++;
+        _busy = false;
+      });
+
+  /// Leaving the screen gives up too.
+  Widget _screen({required String title, required Widget body}) => PopScope(
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) _attempt++;
+        },
+        child: Scaffold(appBar: AppBar(title: Text(title)), body: body),
+      );
+
+  /// The error, the button to start, and the progress with a way out.
+  List<Widget> _submitArea({required IconData icon, required String label, required VoidCallback onSubmit}) => [
+        if (_error != null) ...[
+          const SizedBox(height: 16),
+          Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        ],
+        const SizedBox(height: 24),
+        if (_busy) ...[
+          const LinearProgressIndicator(),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: Text(context.l10n.connecting)),
+              TextButton(onPressed: _giveUp, child: Text(context.l10n.cancel)),
+            ],
+          ),
+        ] else
+          FilledButton.icon(onPressed: onSubmit, icon: Icon(icon), label: Text(label)),
+      ];
 }
 
-/// Form to subscribe to an iCal (.ics / webcal) URL.
+/// Form to subscribe to an iCal (.ics / webcal) URL. Closes with true once
+/// subscribed.
 class IcalSubscriptionScreen extends ConsumerStatefulWidget {
   const IcalSubscriptionScreen({super.key});
 
@@ -170,13 +207,11 @@ class IcalSubscriptionScreen extends ConsumerStatefulWidget {
   ConsumerState<IcalSubscriptionScreen> createState() => _IcalSubscriptionScreenState();
 }
 
-class _IcalSubscriptionScreenState extends ConsumerState<IcalSubscriptionScreen> {
+class _IcalSubscriptionScreenState extends ConsumerState<IcalSubscriptionScreen> with _SourceForm {
   final _formKey = GlobalKey<FormState>();
   final _url = TextEditingController();
   final _name = TextEditingController();
   Color _color = calendarPalette[7].color;
-  bool _busy = false;
-  String? _error;
 
   @override
   void dispose() {
@@ -185,39 +220,29 @@ class _IcalSubscriptionScreenState extends ConsumerState<IcalSubscriptionScreen>
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  void _submit() {
     if (!_formKey.currentState!.validate()) return;
+    _connect((sync, _) => sync.addIcalSubscription(url: _url.text, name: _name.text, color: _color));
+  }
+
+  String? _checkUrl(String? value) {
     final l10n = context.l10n;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
+    if (value == null || value.trim().isEmpty) return l10n.requiredField;
+    final String url;
     try {
-      await ref.read(syncServiceProvider).addIcalSubscription(
-            url: _url.text,
-            name: _name.text,
-            color: _color,
-          );
-      ref.read(dataRevisionProvider.notifier).bump();
-      if (!mounted) return;
-      showSnack(context, l10n.calendarAdded);
-      Navigator.of(context)
-        ..pop()
-        ..pop();
-    } on IcalFetchException catch (e) {
-      setState(() => _error = l10n.icalError(e.message));
-    } catch (e) {
-      setState(() => _error = l10n.icalError('$e'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      url = IcalService.normalizeUrl(value).toString();
+    } catch (_) {
+      return l10n.invalidUrl;
     }
+    final sources = ref.read(sourcesProvider).value ?? const [];
+    return sources.any((s) => s.type == SourceType.ical && s.url == url) ? l10n.alreadySubscribed : null;
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.sourceIcal)),
+    return _screen(
+      title: l10n.sourceIcal,
       body: Form(
         key: _formKey,
         child: ListView(
@@ -225,6 +250,7 @@ class _IcalSubscriptionScreenState extends ConsumerState<IcalSubscriptionScreen>
           children: [
             TextFormField(
               controller: _url,
+              enabled: !_busy,
               keyboardType: TextInputType.url,
               autocorrect: false,
               decoration: InputDecoration(
@@ -233,19 +259,12 @@ class _IcalSubscriptionScreenState extends ConsumerState<IcalSubscriptionScreen>
                 border: const OutlineInputBorder(),
                 prefixIcon: const Icon(Icons.link),
               ),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) return l10n.requiredField;
-                try {
-                  IcalService.normalizeUrl(v);
-                  return null;
-                } catch (_) {
-                  return l10n.invalidUrl;
-                }
-              },
+              validator: _checkUrl,
             ),
             const SizedBox(height: 16),
             TextFormField(
               controller: _name,
+              enabled: !_busy,
               decoration: InputDecoration(
                 labelText: l10n.nameOptional,
                 border: const OutlineInputBorder(),
@@ -256,18 +275,7 @@ class _IcalSubscriptionScreenState extends ConsumerState<IcalSubscriptionScreen>
             Text(l10n.color, style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 12),
             ColorSwatchRow(selected: _color, onSelected: (c) => setState(() => _color = c)),
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            ],
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: _busy ? null : _submit,
-              icon: _busy
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.add),
-              label: Text(l10n.subscribe),
-            ),
+            ..._submitArea(icon: Icons.add, label: l10n.subscribe, onSubmit: _submit),
             const SizedBox(height: 12),
             Text(l10n.sourceIcalSubtitle,
                 style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.mutedText)),
@@ -278,7 +286,8 @@ class _IcalSubscriptionScreenState extends ConsumerState<IcalSubscriptionScreen>
   }
 }
 
-/// Form to connect a CalDAV account (TimeFix server, Nextcloud, Radicale…).
+/// Form to connect a CalDAV account (TimeFix server or another one). Closes
+/// with true once connected.
 class CalDavAccountScreen extends ConsumerStatefulWidget {
   const CalDavAccountScreen({super.key});
 
@@ -286,14 +295,12 @@ class CalDavAccountScreen extends ConsumerStatefulWidget {
   ConsumerState<CalDavAccountScreen> createState() => _CalDavAccountScreenState();
 }
 
-class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> {
+class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> with _SourceForm {
   final _formKey = GlobalKey<FormState>();
   final _url = TextEditingController();
   final _username = TextEditingController();
   final _password = TextEditingController();
-  bool _busy = false;
   bool _obscure = true;
-  String? _error;
 
   @override
   void dispose() {
@@ -303,40 +310,38 @@ class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    final l10n = context.l10n;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await ref.read(syncServiceProvider).addCalDavAccount(
-            serverUrl: _url.text,
-            username: _username.text,
-            password: _password.text,
-          );
-      ref.read(dataRevisionProvider.notifier).bump();
-      if (!mounted) return;
-      showSnack(context, l10n.calendarAdded);
-      Navigator.of(context)
-        ..pop()
-        ..pop();
-    } on CalDavAuthException {
-      setState(() => _error = l10n.caldavAuthError);
-    } catch (e) {
-      setState(() => _error = l10n.caldavError('$e'));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  void _submit() {
+    if (_busy || !_formKey.currentState!.validate()) return;
+    if (_alreadyConnected()) {
+      setState(() => _error = context.l10n.alreadyConnected);
+      return;
     }
+    _connect((sync, isCancelled) => sync.addCalDavAccount(
+          serverUrl: _url.text,
+          username: _username.text,
+          password: _password.text,
+          isCancelled: isCancelled,
+        ));
+  }
+
+  bool _alreadyConnected() {
+    final host = CalDavClient.normalizeServerUrl(_url.text).authority.toLowerCase();
+    final username = _username.text.trim().toLowerCase();
+    final sources = ref.read(sourcesProvider).value ?? const [];
+    return sources.any((s) =>
+        s.type == SourceType.caldav &&
+        s.username?.toLowerCase() == username &&
+        Uri.tryParse(s.url ?? '')?.authority.toLowerCase() == host);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final scheme = Theme.of(context).colorScheme;
+    final insecure = _url.text.trim().toLowerCase().startsWith('http://');
     String? required(String? v) => (v == null || v.trim().isEmpty) ? l10n.requiredField : null;
-    return Scaffold(
-      appBar: AppBar(title: Text(l10n.sourceCalDav)),
+    return _screen(
+      title: l10n.sourceCalDav,
       body: Form(
         key: _formKey,
         child: AutofillGroup(
@@ -345,14 +350,20 @@ class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> {
             children: [
               TextFormField(
                 controller: _url,
+                enabled: !_busy,
                 keyboardType: TextInputType.url,
                 autocorrect: false,
+                textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
                   labelText: l10n.serverUrl,
                   hintText: l10n.serverUrlHint,
+                  helperText: insecure ? l10n.insecureUrlWarning : null,
+                  helperMaxLines: 3,
+                  helperStyle: TextStyle(color: scheme.error),
                   border: const OutlineInputBorder(),
                   prefixIcon: const Icon(Icons.dns_outlined),
                 ),
+                onChanged: (_) => setState(() {}),
                 validator: (v) {
                   if (required(v) case final error?) return error;
                   try {
@@ -366,7 +377,9 @@ class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _username,
+                enabled: !_busy,
                 autocorrect: false,
+                textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.username],
                 decoration: InputDecoration(
                   labelText: l10n.username,
@@ -378,6 +391,7 @@ class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _password,
+                enabled: !_busy,
                 obscureText: _obscure,
                 autofillHints: const [AutofillHints.password],
                 decoration: InputDecoration(
@@ -385,6 +399,7 @@ class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> {
                   border: const OutlineInputBorder(),
                   prefixIcon: const Icon(Icons.lock_outline),
                   suffixIcon: IconButton(
+                    tooltip: _obscure ? l10n.showPassword : l10n.hidePassword,
                     icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                     onPressed: () => setState(() => _obscure = !_obscure),
                   ),
@@ -392,21 +407,9 @@ class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> {
                 validator: (v) => (v == null || v.isEmpty) ? l10n.requiredField : null,
                 onFieldSubmitted: (_) => _submit(),
               ),
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              ],
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _busy ? null : _submit,
-                icon: _busy
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.login),
-                label: Text(l10n.connect),
-              ),
+              ..._submitArea(icon: Icons.login, label: l10n.connect, onSubmit: _submit),
               const SizedBox(height: 12),
-              Text(l10n.caldavHelp,
-                  style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.mutedText)),
+              Text(l10n.caldavHelp, style: TextStyle(fontSize: 12, color: scheme.mutedText)),
             ],
           ),
         ),

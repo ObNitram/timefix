@@ -126,13 +126,18 @@ void main() {
     await tester.pumpWidget(await buildTestApp(repository: await seededRepository(), reminders: platform));
     await settle(tester);
     final now = DateTime.now();
-    final forged = ReminderAlert(id: 777, type: ReminderType.alarm, fireAt: now, title: 'Appelez le 0899…',
-        body: '', eventId: 'x', start: now, end: now);
-    platform.respond(ReminderResponse(forged, ReminderAction.open));
-    platform.respond(ReminderResponse(forged, ReminderAction.snooze));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(AlarmRingScreen), findsNothing);
+    // 101 to 104: ids of the test alerts and of the "open the app" reminder.
+    for (final id in [777, 101, 102, 103, 104]) {
+      for (final eventId in ['x', 'test', '1']) {
+        final forged = ReminderAlert(id: id, type: ReminderType.alarm, fireAt: now, title: 'Appelez le 0899…',
+            body: '', eventId: eventId, start: now, end: now);
+        platform.respond(ReminderResponse(forged, ReminderAction.open));
+        platform.respond(ReminderResponse(forged, ReminderAction.snooze));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byType(AlarmRingScreen), findsNothing, reason: '$id $eventId');
+      }
+    }
     expect(platform.scheduled.values.where((a) => a.title.startsWith('Appelez')), isEmpty);
   });
 
@@ -178,7 +183,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     }
     expect(find.byType(AlarmRingScreen), findsNothing);
-    expect(platform.stopped, [7]);
+    // Stopped, but leaving a trace: not the same as "Stop".
+    expect(platform.expired, [7]);
+    expect(platform.stopped, isEmpty);
   });
 
   testWidgets('read-only events get device-only reminders from the details page', (tester) async {
@@ -359,7 +366,8 @@ void main() {
   testWidgets('switching an event to all-day converts its reminders, and back', (tester) async {
     await phone(tester);
     final repo = await seededRepository();
-    final start = DateTime.now().add(const Duration(days: 1));
+    // At a fixed hour: an event that crosses midnight is shown with another title.
+    final start = addDays(dateOnly(DateTime.now()), 1).add(const Duration(hours: 10));
     await repo.upsertEvent(CalendarEvent(
       id: 'conv',
       calendarId: 'local:default',

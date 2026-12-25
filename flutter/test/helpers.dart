@@ -1,72 +1,67 @@
-import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:googleapis/calendar/v3.dart' as gcal;
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timefix/app.dart';
 import 'package:timefix/core/colors.dart';
 import 'package:timefix/core/date_utils.dart';
 import 'package:timefix/data/calendar_repository.dart';
+import 'package:timefix/data/credentials.dart';
 import 'package:timefix/data/reminders/reminder_platform.dart';
 import 'package:timefix/data/google/google_calendar_service.dart';
 import 'package:timefix/domain/models.dart';
+import 'package:timefix/state/clock.dart';
 import 'package:timefix/state/providers.dart';
 import 'package:timefix/state/reminder_providers.dart';
 import 'package:timefix/state/settings.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
-/// In-memory fake of the Google Calendar API.
-class FakeGoogleGateway implements GoogleCalendarGateway {
-  final calendars = <gcal.CalendarListEntry>[];
-  final events = <String, List<gcal.Event>>{};
-  int _ids = 0;
-  String email = 'user@example.com';
+import 'fakes/fake_caldav_server.dart';
+import 'fakes/fake_google_gateway.dart';
 
-  @override
-  Future<String> signIn() async => email;
-  @override
-  Future<void> signOut() async {}
-  @override
-  Future<String?> currentAccount() async => email;
+export 'fakes/fake_google_gateway.dart';
 
-  @override
-  Future<List<gcal.CalendarListEntry>> listCalendars({bool interactive = false}) async =>
-      calendars;
+/// Days that start at 1:00 in the time zone of this machine: in Chile, in
+/// Lebanon or in the Azores, clocks go forward at midnight.
+final lateDays = [
+  for (var day = DateTime(2026); day.year < 2028; day = dayFrom(day, 1))
+    if (day.hour != 0) day,
+];
 
-  @override
-  Future<List<gcal.Event>> listEvents(String calendarId, DateTime timeMin, DateTime timeMax,
-          {bool interactive = false}) async =>
-      events[calendarId] ?? [];
+/// For the tests that need [lateDays].
+final Object noLateDays =
+    lateDays.isEmpty ? 'Clocks do not change at midnight in this time zone' : false;
 
-  @override
-  Future<gcal.Event> insertEvent(String calendarId, gcal.Event event) async {
-    event.id = 'g${_ids++}';
-    events.putIfAbsent(calendarId, () => []).add(event);
-    return event;
+/// Loads the real Roboto and Material Icons fonts: the letters of the default
+/// test font are all squares of the same width.
+Future<void> loadAppFonts() async {
+  // Beside the test engine, in the cache of the SDK that runs the tests.
+  final artifacts = File(Platform.resolvedExecutable).parent.parent.parent.path;
+  Future<ByteData> load(String file) async =>
+      ByteData.sublistView(await File('$artifacts/material_fonts/$file').readAsBytes());
+  final roboto = FontLoader('Roboto')
+    ..addFont(load('Roboto-Regular.ttf'))
+    ..addFont(load('Roboto-Medium.ttf'))
+    ..addFont(load('Roboto-Bold.ttf'));
+  await roboto.load();
+  await (FontLoader('MaterialIcons')..addFont(load('MaterialIcons-Regular.otf'))).load();
+}
+
+/// The app goes to the background, through all the states a phone reports.
+void leaveApp(WidgetTester tester) {
+  for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
   }
+}
 
-  /// Body of the last PATCH request.
-  gcal.Event? lastPatch;
-
-  @override
-  Future<gcal.Event> patchEvent(String calendarId, String eventId, gcal.Event event) async {
-    lastPatch = event;
-    final list = events[calendarId]!;
-    final i = list.indexWhere((e) => e.id == eventId);
-    // PATCH: the fields sent replace the stored ones, the others are kept.
-    final merged = gcal.Event.fromJson({
-      ...jsonDecode(jsonEncode(list[i].toJson())) as Map<String, dynamic>,
-      ...jsonDecode(jsonEncode(event.toJson())) as Map<String, dynamic>,
-      'id': eventId,
-    });
-    list[i] = merged;
-    return merged;
-  }
-
-  @override
-  Future<void> deleteEvent(String calendarId, String eventId) async {
-    events[calendarId]?.removeWhere((e) => e.id == eventId);
+/// The app comes back on screen.
+void returnToApp(WidgetTester tester) {
+  for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
   }
 }
 
@@ -115,11 +110,17 @@ Future<InMemoryCalendarRepository> seededRepository({DateTime? today}) async {
   return repo;
 }
 
+/// [now] freezes the clock of the app (see [clockProvider]).
 Future<Widget> buildTestApp({
   required CalendarRepository repository,
+  DateTime? now,
+  CredentialStore? credentials,
+  FakeCalDavServer? caldav,
   GoogleCalendarGateway? google,
   ReminderPlatform? reminders,
   Map<String, Object> prefs = const {},
+  List<Override> overrides = const [],
+  bool syncOnStart = false,
 }) async {
   tzdata.initializeTimeZones();
   SharedPreferences.setMockInitialValues(prefs);
@@ -128,9 +129,13 @@ Future<Widget> buildTestApp({
     overrides: [
       sharedPreferencesProvider.overrideWithValue(sp),
       repositoryProvider.overrideWithValue(repository),
+      if (now != null) clockProvider.overrideWithValue(() => now),
+      credentialStoreProvider.overrideWithValue(credentials ?? InMemoryCredentialStore()),
+      if (caldav != null) calDavClientFactoryProvider.overrideWithValue(caldav.client),
       googleGatewayProvider.overrideWithValue(google ?? FakeGoogleGateway()),
       reminderPlatformProvider.overrideWithValue(reminders ?? FakeReminderPlatform()),
+      ...overrides,
     ],
-    child: const TimefixApp(syncOnStart: false),
+    child: TimefixApp(syncOnStart: syncOnStart),
   );
 }

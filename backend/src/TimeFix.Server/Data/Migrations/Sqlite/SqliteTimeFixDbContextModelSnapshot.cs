@@ -30,8 +30,16 @@ namespace TimeFix.Server.Data.Migrations.Sqlite
                         .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Components")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<long>("DataBytes")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Description")
                         .HasColumnType("TEXT");
@@ -40,6 +48,9 @@ namespace TimeFix.Server.Data.Migrations.Sqlite
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("ObjectCount")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("OwnerId")
                         .HasColumnType("INTEGER");
@@ -55,6 +66,23 @@ namespace TimeFix.Server.Data.Migrations.Sqlite
                         .IsUnique();
 
                     b.ToTable("Calendars");
+                });
+
+            modelBuilder.Entity("TimeFix.Server.Data.CalendarChange", b =>
+                {
+                    b.Property<int>("CalendarId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DeletedName")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("CalendarId", "Revision");
+
+                    b.ToTable("CalendarChanges");
                 });
 
             modelBuilder.Entity("TimeFix.Server.Data.CalendarObject", b =>
@@ -94,6 +122,12 @@ namespace TimeFix.Server.Data.Migrations.Sqlite
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
 
+                    b.Property<long>("Revision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Size")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Uid")
                         .IsRequired()
                         .HasMaxLength(512)
@@ -104,10 +138,30 @@ namespace TimeFix.Server.Data.Migrations.Sqlite
                     b.HasIndex("CalendarId", "Name")
                         .IsUnique();
 
+                    b.HasIndex("CalendarId", "Revision");
+
                     b.HasIndex("CalendarId", "Uid")
                         .IsUnique();
 
                     b.ToTable("CalendarObjects");
+                });
+
+            modelBuilder.Entity("TimeFix.Server.Data.CalendarProperty", b =>
+                {
+                    b.Property<int>("CalendarId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Xml")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("CalendarId", "Name");
+
+                    b.ToTable("CalendarProperties");
                 });
 
             modelBuilder.Entity("TimeFix.Server.Data.User", b =>
@@ -151,6 +205,15 @@ namespace TimeFix.Server.Data.Migrations.Sqlite
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("TimeFix.Server.Data.CalendarChange", b =>
+                {
+                    b.HasOne("TimeFix.Server.Data.Calendar", null)
+                        .WithMany()
+                        .HasForeignKey("CalendarId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TimeFix.Server.Data.CalendarObject", b =>
                 {
                     b.HasOne("TimeFix.Server.Data.Calendar", "Calendar")
@@ -160,6 +223,15 @@ namespace TimeFix.Server.Data.Migrations.Sqlite
                         .IsRequired();
 
                     b.Navigation("Calendar");
+                });
+
+            modelBuilder.Entity("TimeFix.Server.Data.CalendarProperty", b =>
+                {
+                    b.HasOne("TimeFix.Server.Data.Calendar", null)
+                        .WithMany()
+                        .HasForeignKey("CalendarId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TimeFix.Server.Data.Calendar", b =>

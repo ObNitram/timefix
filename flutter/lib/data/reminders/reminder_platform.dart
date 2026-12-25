@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../domain/models.dart';
 import '../../domain/reminders.dart';
 
 /// Permissions that affect reminders.
@@ -28,14 +29,18 @@ class AlarmOptions {
     required this.snooze,
     this.stopLabel = 'Stop',
     this.snoozeLabel = 'Snooze',
-    this.dismissLabel = 'Dismiss',
-    this.soundLabel = '',
     this.channelPushName = 'Reminders',
     this.channelPushDescription = '',
     this.channelFullScreenName = 'Full-screen reminders',
     this.channelFullScreenDescription = '',
     this.channelAlarmName = 'Alarms',
     this.channelAlarmDescription = '',
+    this.channelMissedName = 'Missed reminders',
+    this.channelMissedDescription = '',
+    this.missedLabel = 'Missed reminder',
+    this.missedManyLabel = 'Missed reminders',
+    this.showDetails = true,
+    this.hiddenLabel = 'Reminder',
   });
 
   final String sound;
@@ -46,10 +51,6 @@ class AlarmOptions {
   /// Localized action buttons.
   final String stopLabel;
   final String snoozeLabel;
-  final String dismissLabel;
-
-  /// Name of the sound (Android channel name).
-  final String soundLabel;
 
   /// Localized Android notification channels.
   final String channelPushName;
@@ -58,7 +59,20 @@ class AlarmOptions {
   final String channelFullScreenDescription;
   final String channelAlarmName;
   final String channelAlarmDescription;
+  final String channelMissedName;
+  final String channelMissedDescription;
 
+  /// Title of the silent notification left by an alarm nobody answered, and
+  /// of the one listing several of them.
+  final String missedLabel;
+  final String missedManyLabel;
+
+  /// Whether the lock screen may show the event, and the text shown instead.
+  final bool showDetails;
+  final String hiddenLabel;
+
+  /// Kept in the notification of an iOS alarm, whose "Snooze" button is
+  /// handled without the app: only what scheduling it again needs.
   Map<String, Object> toJson() => {
         'sound': sound,
         'vib': vibrate,
@@ -66,38 +80,16 @@ class AlarmOptions {
         'snooze': snooze.inMinutes,
         'stopL': stopLabel,
         'snoozeL': snoozeLabel,
-        'dismissL': dismissLabel,
-        'soundL': soundLabel,
-        'ch': [
-          channelPushName,
-          channelPushDescription,
-          channelFullScreenName,
-          channelFullScreenDescription,
-          channelAlarmName,
-          channelAlarmDescription,
-        ],
       };
 
-  static AlarmOptions fromJson(Map<String, dynamic> m) {
-    final ch = (m['ch'] as List?)?.cast<String>() ?? const [];
-    String c(int i, String fallback) => i < ch.length ? ch[i] : fallback;
-    return AlarmOptions(
+  static AlarmOptions fromJson(Map<String, dynamic> m) => AlarmOptions(
         sound: m['sound'] as String? ?? 'system',
         vibrate: m['vib'] as bool? ?? true,
         autoStop: Duration(minutes: (m['auto'] as num?)?.toInt() ?? 5),
         snooze: Duration(minutes: (m['snooze'] as num?)?.toInt() ?? 10),
         stopLabel: m['stopL'] as String? ?? 'Stop',
         snoozeLabel: m['snoozeL'] as String? ?? 'Snooze',
-        dismissLabel: m['dismissL'] as String? ?? 'Dismiss',
-        soundLabel: m['soundL'] as String? ?? '',
-        channelPushName: c(0, 'Reminders'),
-        channelPushDescription: c(1, ''),
-        channelFullScreenName: c(2, 'Full-screen reminders'),
-        channelFullScreenDescription: c(3, ''),
-        channelAlarmName: c(4, 'Alarms'),
-        channelAlarmDescription: c(5, ''),
       );
-  }
 }
 
 /// Localized texts registered once at initialization (iOS notification
@@ -136,12 +128,21 @@ class ReminderAlert {
   final bool allDay;
   final String? location;
 
-  ReminderAlert copyWith({int? id, DateTime? fireAt, String? body}) => ReminderAlert(
+  ReminderAlert copyWith({int? id, ReminderType? type, DateTime? fireAt}) =>
+      _with(id: id, type: type, fireAt: fireAt, title: title, location: location);
+
+  /// This alert showing the current title and location of its [event].
+  ReminderAlert describedBy(CalendarEvent event, {required String untitled}) => _with(
+      title: event.title.trim().isEmpty ? untitled : event.title, location: event.location);
+
+  ReminderAlert _with(
+          {int? id, ReminderType? type, DateTime? fireAt, required String title, String? location}) =>
+      ReminderAlert(
         id: id ?? this.id,
-        type: type,
+        type: type ?? this.type,
         fireAt: fireAt ?? this.fireAt,
         title: title,
-        body: body ?? this.body,
+        body: body,
         eventId: eventId,
         start: start,
         end: end,
@@ -152,6 +153,7 @@ class ReminderAlert {
   String toPayload() => jsonEncode({
         'id': id,
         't': type.name,
+        'f': fireAt.millisecondsSinceEpoch,
         'title': title,
         'body': body,
         'event': eventId,
@@ -168,7 +170,7 @@ class ReminderAlert {
       return ReminderAlert(
         id: (m['id'] as num).toInt(),
         type: ReminderType.fromName(m['t'] as String?),
-        fireAt: DateTime.now(),
+        fireAt: DateTime.fromMillisecondsSinceEpoch((m['f'] as num?)?.toInt() ?? 0),
         title: m['title'] as String? ?? '',
         body: m['body'] as String? ?? '',
         eventId: m['event'] as String? ?? '',
@@ -210,14 +212,27 @@ abstract class ReminderPlatform {
 
   Future<void> schedule(ReminderAlert alert, AlarmOptions options);
 
+  /// Schedules many alerts at once, which is cheaper than one by one.
+  Future<void> scheduleAll(List<ReminderAlert> alerts, AlarmOptions options);
+
   Future<void> cancel(Iterable<int> ids);
 
   /// Stops a ringing alarm / removes a delivered alert.
   Future<void> stop(int id);
 
+  /// Stops an alarm nobody answered, leaving a silent notification behind.
+  Future<void> expire(ReminderAlert alert, AlarmOptions options);
+
   /// Whether the alarm [id] is ringing / its notification is displayed.
   /// Null when the platform cannot tell.
   Future<bool?> isRinging(int id);
+
+  /// The alarms ringing now, earliest first, as this app scheduled them.
+  /// Empty when the platform cannot tell.
+  Future<List<ReminderAlert>> ringingAlerts();
+
+  /// Whether the phone is locked: event details may have to be hidden.
+  Future<bool> isDeviceLocked();
 
   /// Whether the pending alerts [ids] are still scheduled on the device
   /// (alarms are dropped when the app is force-stopped). Null when the
@@ -286,6 +301,13 @@ class FakeReminderPlatform implements ReminderPlatform {
   Future<void> schedule(ReminderAlert alert, AlarmOptions options) async => scheduled[alert.id] = alert;
 
   @override
+  Future<void> scheduleAll(List<ReminderAlert> alerts, AlarmOptions options) async {
+    for (final a in alerts) {
+      await schedule(a, options);
+    }
+  }
+
+  @override
   Future<void> cancel(Iterable<int> ids) async {
     for (final id in ids) {
       scheduled.remove(id);
@@ -293,7 +315,30 @@ class FakeReminderPlatform implements ReminderPlatform {
   }
 
   @override
-  Future<void> stop(int id) async => stopped.add(id);
+  Future<void> stop(int id) async {
+    stopped.add(id);
+    ringing.removeWhere((a) => a.id == id);
+  }
+
+  /// Alarms stopped because nobody answered.
+  final List<int> expired = [];
+
+  @override
+  Future<void> expire(ReminderAlert alert, AlarmOptions options) async {
+    expired.add(alert.id);
+    ringing.removeWhere((a) => a.id == alert.id);
+  }
+
+  /// Alarms "ringing" now.
+  final List<ReminderAlert> ringing = [];
+
+  @override
+  Future<List<ReminderAlert>> ringingAlerts() async => [...ringing];
+
+  bool deviceLocked = false;
+
+  @override
+  Future<bool> isDeviceLocked() async => deviceLocked;
 
   @override
   Future<bool?> areScheduled(List<int> ids) async => ids.every(scheduled.containsKey);

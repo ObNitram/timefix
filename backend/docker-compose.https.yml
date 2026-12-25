@@ -1,0 +1,43 @@
+# Adds HTTPS with an automatic certificate (Caddy) to one of the two other files.
+# Needs Docker 27, a domain name that points to this machine, and its ports 80
+# and 443 open.
+# In .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+#   TIMEFIX_DOMAIN=cal.example.org
+services:
+  server:
+    environment:
+      ReverseProxy__Enabled: "true"
+    # Only reachable through Caddy.
+    ports: !reset []
+    networks: [default, proxy]
+
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    logging:
+      driver: local # deletes its oldest lines, unlike the default one
+    depends_on:
+      - server
+    networks: [proxy]
+    environment:
+      TIMEFIX_DOMAIN: ${TIMEFIX_DOMAIN:?Set TIMEFIX_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+# Without IPv6 here, Docker gives the same address to all the IPv6 clients, and
+# one of them could lock the accounts of the others. A network apart: changing
+# the one of the database would cut it from a server installed without HTTPS.
+networks:
+  proxy:
+    enable_ipv6: ${TIMEFIX_IPV6:-true}
+
+volumes:
+  caddy-data:
+  caddy-config:

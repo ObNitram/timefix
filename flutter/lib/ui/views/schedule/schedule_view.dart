@@ -1,15 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../../core/date_utils.dart';
 import '../../../domain/models.dart';
+import '../../../state/clock.dart';
 import '../../../state/providers.dart';
 import '../../../state/settings.dart';
 import '../../format.dart';
 import '../../navigation.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/event_look.dart';
 import 'month_banner.dart';
 
 /// "Planning" view: an infinite list of days with events, in both directions.
@@ -24,6 +28,9 @@ class _ScheduleViewState extends ConsumerState<ScheduleView> {
   final _centerKey = UniqueKey();
   final _scrollViewKey = GlobalKey();
   final _marks = _MarkRegistry();
+
+  /// Heights of the weeks already displayed, by first day.
+  final _weekHeights = <DateTime, double>{};
   late DateTime _anchorDay;
   DateTime? _anchorWeek;
   int _generation = 0;
@@ -59,7 +66,7 @@ class _ScheduleViewState extends ConsumerState<ScheduleView> {
   /// Scrolls so that the anchor day (or the next displayed day) is at the top.
   void _revealAnchorDay([int attempt = 0]) {
     if (!mounted) return;
-    final ctx = _marks.firstDayFrom(_anchorDay, addDays(_anchorWeek ?? _anchorDay, 7));
+    final ctx = _marks.firstDayFrom(_anchorDay, dayFrom(_anchorWeek ?? _anchorDay, 7));
     if (ctx == null) {
       // Data not loaded yet: try again on the next frames.
       if (attempt < 60) {
@@ -119,8 +126,10 @@ class _ScheduleViewState extends ConsumerState<ScheduleView> {
               delegate: SliverChildBuilderDelegate(
                 (context, i) => _ScheduleWeek(
                   key: ValueKey('w$_generation-${-i - 1}'),
-                  weekStart: addDays(anchorWeek, -7 * (i + 1)),
+                  weekStart: dayFrom(anchorWeek, -7 * (i + 1)),
+                  anchorDay: _anchorDay,
                   marks: _marks,
+                  heights: _weekHeights,
                 ),
               ),
             ),
@@ -129,8 +138,10 @@ class _ScheduleViewState extends ConsumerState<ScheduleView> {
               delegate: SliverChildBuilderDelegate(
                 (context, i) => _ScheduleWeek(
                   key: ValueKey('w$_generation-$i'),
-                  weekStart: addDays(anchorWeek, 7 * i),
+                  weekStart: dayFrom(anchorWeek, 7 * i),
+                  anchorDay: _anchorDay,
                   marks: _marks,
+                  heights: _weekHeights,
                 ),
               ),
             ),
@@ -219,37 +230,48 @@ class _MarkState extends State<_Mark> {
 }
 
 class _ScheduleWeek extends ConsumerWidget {
-  const _ScheduleWeek({super.key, required this.weekStart, required this.marks});
+  const _ScheduleWeek({
+    super.key,
+    required this.weekStart,
+    required this.anchorDay,
+    required this.marks,
+    required this.heights,
+  });
 
   final DateTime weekStart;
+
+  /// The day the user asked for: listed even without any event.
+  final DateTime anchorDay;
   final _MarkRegistry marks;
+  final Map<DateTime, double> heights;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final weekEnd = addDays(weekStart, 7);
-    final async = ref.watch(occurrencesProvider(DateRange(weekStart, weekEnd)));
-    final occurrences = async.value;
-    final today = dateOnly(DateTime.now());
+    final weekEnd = dayFrom(weekStart, 7);
+    final occurrences = ref.watch(occurrencesProvider(DateRange(weekStart, weekEnd))).value;
+    final today = ref.watch(todayProvider);
     final children = <Widget>[];
 
     Widget weekLabel(DateTime from) => _Mark(
           registry: marks,
           date: from,
           isDay: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(72, 12, 16, 8),
-            child: Text(
-              formatWeekRange(context, from, addDays(weekEnd, -1)),
-              style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.mutedText,
+          child: _ReadableWidth(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(_dayColumnWidth(context) + 16, 12, 16, 8),
+              child: Text(
+                formatWeekRange(context, from, dayFrom(weekEnd, -1)),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.mutedText,
+                ),
               ),
             ),
           ),
         );
 
     for (var i = 0; i < 7; i++) {
-      final day = addDays(weekStart, i);
+      final day = dayFrom(weekStart, i);
       if (day.day == 1) {
         children.add(_Mark(
           registry: marks,
@@ -262,31 +284,82 @@ class _ScheduleWeek extends ConsumerWidget {
         children.add(weekLabel(day));
       }
       if (occurrences == null) continue;
-      final dayEnd = addDays(day, 1);
-      final dayOccurrences = occurrences
-          .where((o) => o.start.isBefore(dayEnd) &&
-              (o.end.isAfter(day) || (o.start == o.end && !o.start.isBefore(day))))
-          .toList();
+      final range = dayRange(day);
+      final dayOccurrences = occurrences.where((o) => range.overlaps(o.start, o.end)).toList();
       final isToday = day == today;
-      if (dayOccurrences.isEmpty && !isToday) continue;
+      if (dayOccurrences.isEmpty && !isToday && day != anchorDay) continue;
       children.add(_Mark(
         registry: marks,
         date: day,
         isDay: true,
-        child: _DayRow(day: day, occurrences: dayOccurrences, isToday: isToday),
+        child: _ReadableWidth(
+          child: _DayRow(day: day, occurrences: dayOccurrences, isToday: isToday),
+        ),
       ));
     }
-    if (occurrences == null) {
-      children.add(const SizedBox(height: 120));
+    final week = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+    if (occurrences != null) {
+      return _HeightReporter(onHeight: (h) => heights[weekStart] = h, child: week);
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
+    // While it loads, a week takes the height it had. A list only corrects
+    // its position for the items below the first visible one: scrolling back
+    // up, a week that grew would push everything down.
+    return SizedBox(
+      height: heights[weekStart] ?? 160,
+      child: SingleChildScrollView(
+        primary: false,
+        physics: const NeverScrollableScrollPhysics(),
+        child: week,
+      ),
     );
   }
 }
 
-class _DayRow extends StatelessWidget {
+/// Calls [onHeight] after each layout, before the next build.
+class _HeightReporter extends SingleChildRenderObjectWidget {
+  const _HeightReporter({required this.onHeight, required super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderHeightReporter(onHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderHeightReporter renderObject) =>
+      renderObject.onHeight = onHeight;
+}
+
+class _RenderHeightReporter extends RenderProxyBox {
+  _RenderHeightReporter(this.onHeight);
+
+  ValueChanged<double> onHeight;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    onHeight(size.height);
+  }
+}
+
+/// Keeps the lines short on a tablet. The margins still scroll the list.
+class _ReadableWidth extends StatelessWidget {
+  const _ReadableWidth({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: SizedBox(width: double.infinity, child: child),
+        ),
+      );
+}
+
+/// Width of the column of the dates, for the current font size.
+double _dayColumnWidth(BuildContext context) =>
+    math.max(56, MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.6).scale(48));
+
+class _DayRow extends ConsumerWidget {
   const _DayRow({required this.day, required this.occurrences, required this.isToday});
 
   final DateTime day;
@@ -294,80 +367,95 @@ class _DayRow extends StatelessWidget {
   final bool isToday;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final weekday = DateFormat.E(context.localeName).format(day);
+    final date = spokenDate(context, day);
+    void open() => ref.read(activeViewProvider.notifier).openDay(day);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 4, 12, 8),
+      padding: const EdgeInsets.fromLTRB(4, 4, 12, 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 56,
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () => openEventEditor(context, start: _defaultStart(day)),
-              child: Column(
-                children: [
-                  Text(
-                    weekday,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: isToday ? scheme.primary : scheme.mutedText,
-                    ),
+            width: _dayColumnWidth(context),
+            child: Semantics(
+              container: true,
+              header: true,
+              button: true,
+              label: isToday ? context.l10n.todayWithDate(date) : date,
+              onTap: open,
+              excludeSemantics: true,
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.6,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: open,
+                  child: Column(
+                    children: [
+                      Text(
+                        shortWeekday(context, day),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: isToday ? scheme.primary : scheme.mutedText,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      DayNumber(day: day.day, isToday: isToday, size: 36, fontSize: 20),
+                    ],
                   ),
-                  const SizedBox(height: 2),
-                  DayNumber(day: day.day, isToday: isToday, size: 36, fontSize: 20),
-                ],
+                ),
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
           Expanded(
-            child: isToday
-                ? Ticker(builder: (context) => _events(context, DateTime.now()))
-                : _events(context, null),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: _events(context, ref),
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _events(BuildContext context, DateTime? now) {
-    final children = <Widget>[];
-    var nowPlaced = now == null;
-    for (final o in occurrences) {
-      if (!nowPlaced && !o.allDay && o.start.isAfter(now!)) {
-        children.add(const _NowLine());
-        nowPlaced = true;
-      }
-      children.add(EventCard(
-        occurrence: o,
-        day: day,
-        onTap: () => openEventDetails(context, o),
-      ));
+  List<Widget> _events(BuildContext context, WidgetRef ref) {
+    // Position of the "now" line: before the first event still to come.
+    int? nowIndex;
+    if (isToday) {
+      nowIndex = ref.watch(currentMinuteProvider.select((now) {
+        final i = occurrences.indexWhere((o) => !o.allDay && o.start.isAfter(now));
+        return i < 0 ? occurrences.length : i;
+      }));
     }
-    if (occurrences.isEmpty) {
-      children.add(Padding(
-        padding: const EdgeInsets.only(top: 6, bottom: 6),
-        child: Text(
-          context.l10n.nothingPlanned,
-          style: TextStyle(color: Theme.of(context).colorScheme.mutedText),
+    return [
+      if (occurrences.isEmpty)
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => openEventEditor(context,
+              start: defaultEventStart(day, ref.read(clockProvider)())),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(
+              context.l10n.nothingPlanned,
+              style: TextStyle(color: Theme.of(context).colorScheme.mutedText),
+            ),
+          ),
         ),
-      ));
-    }
-    if (!nowPlaced) children.add(const _NowLine());
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-    );
-  }
-
-  static DateTime _defaultStart(DateTime day) {
-    final now = DateTime.now();
-    if (isSameDay(day, now)) return DateTime(day.year, day.month, day.day, now.hour + 1);
-    return DateTime(day.year, day.month, day.day, 9);
+      for (final (i, o) in occurrences.indexed) ...[
+        if (i == nowIndex) const _NowLine(),
+        EventCard(occurrence: o, day: day, onTap: () => openEventDetails(context, o)),
+      ],
+      if (nowIndex == occurrences.length) const _NowLine(),
+    ];
   }
 }
 

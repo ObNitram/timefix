@@ -22,6 +22,8 @@ Future<RecurrenceScope?> askRecurrenceScope(
               RecurrenceScope.all => l10n.scopeAll,
             };
         return AlertDialog(
+          // Large fonts and small screens.
+          scrollable: true,
           title: Text(title),
           contentPadding: const EdgeInsets.only(top: 12, bottom: 8),
           content: RadioGroup<RecurrenceScope>(

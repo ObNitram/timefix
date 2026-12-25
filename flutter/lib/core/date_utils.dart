@@ -9,6 +9,11 @@ DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 DateTime addDays(DateTime d, int days) =>
     DateTime(d.year, d.month, d.day + days, d.hour, d.minute, d.second);
 
+/// First moment of the day that is [days] days after the one of [d]. It is not
+/// always midnight: in some countries the clocks change at that time, and the
+/// day starts at 1:00. [addDays] would keep this hour for the other days.
+DateTime dayFrom(DateTime d, int days) => DateTime(d.year, d.month, d.day + days);
+
 DateTime addMonths(DateTime d, int months) {
   final target = DateTime(d.year, d.month + months, 1);
   final lastDay = daysInMonth(target.year, target.month);
@@ -35,7 +40,7 @@ int daysBetween(DateTime from, DateTime to) {
 DateTime startOfWeek(DateTime d, int firstWeekday) {
   final day = dateOnly(d);
   final diff = (day.weekday - firstWeekday) % 7;
-  return addDays(day, -diff);
+  return dayFrom(day, -diff);
 }
 
 DateTime startOfMonth(DateTime d) => DateTime(d.year, d.month, 1);
@@ -75,6 +80,5 @@ class DateRange {
 
 /// Day range `[day 00:00, next day 00:00)`.
 DateRange dayRange(DateTime day) {
-  final d = dateOnly(day);
-  return DateRange(d, addDays(d, 1));
+  return DateRange(dateOnly(day), dayFrom(day, 1));
 }

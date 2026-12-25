@@ -1,8 +1,18 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Key signing the releases, never committed: see README.md.
+val releaseKey = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val hasReleaseKey = releaseKey.isNotEmpty()
+val allowDebugSigning = providers.gradleProperty("allowDebugSigning").orNull == "true"
 
 android {
     namespace = "com.obnitram.timefix"
@@ -18,10 +28,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.obnitram.timefix"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Reminders rely on notification channels (sound, alarm usage,
         // timeoutAfter): Android 8.0+.
         minSdk = maxOf(flutter.minSdkVersion, 26)
@@ -35,11 +42,34 @@ android {
         multiDexEnabled = true
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = rootProject.file(releaseKey.getValue("storeFile"))
+                storePassword = releaseKey.getValue("storePassword").toString()
+                keyAlias = releaseKey.getValue("keyAlias").toString()
+                keyPassword = releaseKey.getValue("keyPassword").toString()
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
+        }
+    }
+}
+
+// Android only updates an app with one signed by the same key, and debug keys
+// differ on every computer: a release signed with one could never be updated.
+// Checked when a release is built, so that debug builds need no key.
+if (!hasReleaseKey && !allowDebugSigning) {
+    tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+        doFirst {
+            throw GradleException(
+                "No signing key for the release: create android/key.properties (see README.md), " +
+                    "or add -P allowDebugSigning=true for a build that is only for testing.",
+            )
         }
     }
 }
@@ -56,4 +86,6 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // BootReceiver.kt. Same version as the workmanager plugin.
+    implementation("androidx.work:work-runtime:2.11.2")
 }

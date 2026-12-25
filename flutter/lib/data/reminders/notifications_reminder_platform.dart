@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:alarm_kit/alarm_kit.dart';
@@ -12,21 +11,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:uuid/uuid.dart';
 
-import '../../domain/reminder_planner.dart' show stableNotificationId;
+import '../../domain/reminder_planner.dart' show snoozedAlertId;
 import '../../domain/reminders.dart';
 import 'reminder_platform.dart';
 
-/// Android `Notification.FLAG_INSISTENT`: the sound repeats until the
-/// notification is cancelled.
-const _flagInsistent = 4;
 const _ringPrefix = 'ring:';
 const _plainPrefix = 'rem:';
 const _actionStop = 'stop';
 const _actionSnooze = 'snooze';
 const _iosAlarmCategory = 'timefix_alarm';
 
-/// Snoozes made by the background isolate, one key each, until the app reads
-/// them. SharedPreferencesAsync keeps no per-isolate cache.
+/// Snoozes made by the iOS background isolate, one key each, until the app
+/// reads them. SharedPreferencesAsync keeps no per-isolate cache.
 const _backgroundSnoozePrefix = 'timefix.backgroundSnooze.';
 
 /// AlarmKit snooze needs a widget extension (countdown presentation) that
@@ -34,12 +30,14 @@ const _backgroundSnoozePrefix = 'timefix.backgroundSnooze.';
 const alarmKitSnoozeEnabled = false;
 
 /// Reminders through the system notification service
-/// (flutter_local_notifications), and Apple AlarmKit for alarms on iOS 26+.
+/// (flutter_local_notifications), the ringing service of this app for alarms
+/// on Android, and Apple AlarmKit for alarms on iOS 26+.
 ///
 /// * push: standard notification;
 /// * full screen: Android full-screen intent, iOS Time Sensitive notification;
-/// * alarm: Android exact alarm with a looping alarm sound (FLAG_INSISTENT)
-///   on a dedicated channel, auto-stopped by `timeoutAfter`; iOS 26+ AlarmKit
+/// * alarm: Android foreground service playing the alarm sound (see
+///   `packages/timefix_reminders`: the sound of a notification stops as soon
+///   as the shade is opened or another notification arrives); iOS 26+ AlarmKit
 ///   alarm, older iOS a Time Sensitive notification.
 ///
 /// Times are sent in UTC: a local wall time is ambiguous during the hour
@@ -48,7 +46,12 @@ class NotificationsReminderPlatform implements ReminderPlatform {
   NotificationsReminderPlatform();
 
   final _fln = FlutterLocalNotificationsPlugin();
-  static const _channel = MethodChannel('timefix/reminders');
+
+  /// The app's activity: ringing screen over the lock screen.
+  static const _activity = MethodChannel('timefix/reminders');
+
+  /// Alarms and device state; also available to background isolates.
+  static const _alarms = MethodChannel('timefix/alarms');
   bool? _alarmKitUsable;
 
   bool get _isIos => Platform.isIOS;
@@ -58,7 +61,7 @@ class NotificationsReminderPlatform implements ReminderPlatform {
       _fln.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
 
   @override
-  int get maxPending => _isIos ? 60 : 400;
+  int get maxPending => _isIos ? 60 : 120;
 
   @override
   Duration get planningHorizon => _isIos ? const Duration(days: 21) : const Duration(days: 35);
@@ -103,7 +106,7 @@ class NotificationsReminderPlatform implements ReminderPlatform {
   }
 
   static ReminderResponse? _toResponse(NotificationResponse r) {
-    final decoded = _decodePayload(r.payload);
+    final decoded = decodeReminderPayload(r.payload);
     if (decoded == null) return null;
     final action = switch (r.actionId) {
       _actionStop => ReminderAction.stop,
@@ -118,16 +121,30 @@ class NotificationsReminderPlatform implements ReminderPlatform {
   // ---------------------------------------------------------------------------
 
   @override
-  Future<void> schedule(ReminderAlert alert, AlarmOptions options) async {
-    if (!alert.fireAt.isAfter(DateTime.now())) return;
-    if (_isIos && alert.type == ReminderType.alarm) {
-      if (await _scheduleAlarmKit(alert, options)) {
-        await _fln.cancel(id: alert.id); // no leftover notification fallback
-        return;
-      }
-      await _cancelAlarmKit(alert.id);
+  Future<void> schedule(ReminderAlert alert, AlarmOptions options) => scheduleAll([alert], options);
+
+  @override
+  Future<void> scheduleAll(List<ReminderAlert> alerts, AlarmOptions options) async {
+    if (!_isIos) {
+      // Also without any alarm: the texts are used by the notification of
+      // missed reminders after a restart of the phone.
+      await _alarms.invokeMethod<void>('schedule', androidAlarmBatch(alerts, options));
     }
-    await _zonedSchedule(_fln, alert, options, tz.TZDateTime.from(alert.fireAt, tz.UTC));
+    for (var alert in alerts) {
+      // Its time may have come while the others were being scheduled, and the
+      // system refuses a time that has passed.
+      final soonest = DateTime.now().add(const Duration(seconds: 2));
+      if (alert.fireAt.isBefore(soonest)) alert = alert.copyWith(fireAt: soonest);
+      if (alert.type == ReminderType.alarm) {
+        if (!_isIos) continue;
+        if (await _scheduleAlarmKit(alert, options)) {
+          await _fln.cancel(id: alert.id); // no leftover notification fallback
+          continue;
+        }
+        await _cancelAlarmKit(alert.id);
+      }
+      await _zonedSchedule(_fln, alert, options, tz.TZDateTime.from(alert.fireAt, tz.UTC));
+    }
   }
 
   /// Shared with the background isolate (snooze from the notification).
@@ -138,14 +155,11 @@ class NotificationsReminderPlatform implements ReminderPlatform {
           scheduledDate: when,
           title: alert.title,
           body: alert.body,
-          payload: _encodePayload(alert, options),
+          payload: encodeReminderPayload(alert, options),
           notificationDetails: _details(alert.type, options),
           androidScheduleMode: mode,
         );
     try {
-      // Not `alarmClock`: the plugin registers its delivery broadcast as the
-      // alarm's "show" intent, so tapping the next-alarm chip of the system
-      // UI would ring it at once (and drop it from the reboot cache).
       await run(AndroidScheduleMode.exactAllowWhileIdle);
     } on PlatformException catch (e) {
       // Exact alarms not allowed: deliver anyway, possibly a few minutes late.
@@ -186,8 +200,7 @@ class NotificationsReminderPlatform implements ReminderPlatform {
             priority: Priority.max,
             category: AndroidNotificationCategory.event,
             fullScreenIntent: true,
-            visibility: NotificationVisibility.public,
-            timeoutAfter: o.autoStop.inMilliseconds,
+            visibility: o.showDetails ? NotificationVisibility.public : NotificationVisibility.private,
           ),
           iOS: const DarwinNotificationDetails(
             presentAlert: true,
@@ -198,37 +211,8 @@ class NotificationsReminderPlatform implements ReminderPlatform {
           ),
         );
       case ReminderType.alarm:
+        // iOS only: Android alarms are not notifications of this plugin.
         return NotificationDetails(
-          android: AndroidNotificationDetails(
-            // Sound, usage and vibration are frozen when a channel is created:
-            // one channel per sound / vibration setting.
-            'timefix_ring_alarm_${o.sound}_${o.vibrate ? 'vib' : 'novib'}_v1',
-            o.soundLabel.isEmpty ? o.channelAlarmName : '${o.channelAlarmName} – ${o.soundLabel}',
-            channelDescription: o.channelAlarmDescription,
-            icon: 'ic_stat_reminder',
-            importance: Importance.max,
-            priority: Priority.max,
-            category: AndroidNotificationCategory.alarm,
-            fullScreenIntent: true,
-            visibility: NotificationVisibility.public,
-            playSound: true,
-            sound: o.sound == 'system'
-                // Settings.System.DEFAULT_ALARM_ALERT_URI (null would be the
-                // notification sound).
-                ? const UriAndroidNotificationSound('content://settings/system/alarm_alert')
-                : RawResourceAndroidNotificationSound('timefix_alarm_${o.sound}'),
-            audioAttributesUsage: AudioAttributesUsage.alarm,
-            enableVibration: o.vibrate,
-            vibrationPattern: o.vibrate ? Int64List.fromList([0, 1000, 800, 1000]) : null,
-            additionalFlags: Int32List.fromList([_flagInsistent]),
-            ongoing: true,
-            autoCancel: false,
-            timeoutAfter: o.autoStop.inMilliseconds,
-            actions: [
-              AndroidNotificationAction(_actionStop, o.stopLabel, cancelNotification: true),
-              AndroidNotificationAction(_actionSnooze, o.snoozeLabel, cancelNotification: true),
-            ],
-          ),
           iOS: DarwinNotificationDetails(
             presentAlert: true,
             presentBanner: true,
@@ -318,6 +302,7 @@ class NotificationsReminderPlatform implements ReminderPlatform {
   @override
   Future<void> cancel(Iterable<int> ids) async {
     final alarmKit = _isIos && await _alarmKitSupported();
+    if (!_isIos) await _alarms.invokeMethod<void>('cancel', {'ids': ids.toList()});
     for (final id in ids) {
       await _fln.cancel(id: id);
       if (alarmKit) await _cancelAlarmKit(id);
@@ -326,8 +311,19 @@ class NotificationsReminderPlatform implements ReminderPlatform {
 
   @override
   Future<void> stop(int id) async {
-    // Cancelling the notification stops the looping sound on Android.
+    if (!_isIos) await _alarms.invokeMethod<void>('stop', {'id': id});
     await _fln.cancel(id: id);
+    await _stopAlarmKit(id);
+  }
+
+  @override
+  Future<void> expire(ReminderAlert alert, AlarmOptions options) async {
+    // On iOS the notification of the alarm stays in the notification centre.
+    if (_isIos) return _stopAlarmKit(alert.id);
+    await _alarms.invokeMethod<void>('expire', {'id': alert.id});
+  }
+
+  Future<void> _stopAlarmKit(int id) async {
     if (_isIos && await _alarmKitSupported()) {
       try {
         await AlarmKit.instance.stop(_alarmKitId(id));
@@ -344,8 +340,31 @@ class NotificationsReminderPlatform implements ReminderPlatform {
             .firstOrNull;
         if (alarm != null) return alarm.state == AlarmState.alerting;
       }
+      if ((await ringingAlerts()).any((a) => a.id == id)) return true;
       final active = await _fln.getActiveNotifications();
-      return active.any((n) => n.id == id);
+      // A missed reminder keeps the id of its alarm, with a tag.
+      return active.any((n) => n.id == id && n.tag == null);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<ReminderAlert>> ringingAlerts() async =>
+      _isIos ? const [] : _alertsOf(await _invokeAlarms<List<Object?>>('ringing'));
+
+  @override
+  Future<bool> isDeviceLocked() async =>
+      !_isIos && (await _invokeAlarms<bool>('isDeviceLocked') ?? false);
+
+  static List<ReminderAlert> _alertsOf(List<Object?>? payloads) => [
+        for (final p in payloads ?? const <Object?>[]) ?decodeReminderPayload(p as String?)?.alert,
+      ];
+
+  /// Null when the phone cannot answer.
+  Future<T?> _invokeAlarms<T>(String method) async {
+    try {
+      return await _alarms.invokeMethod<T>(method);
     } catch (_) {
       return null;
     }
@@ -355,7 +374,7 @@ class NotificationsReminderPlatform implements ReminderPlatform {
   Future<bool?> areScheduled(List<int> ids) async {
     try {
       if (!_isIos) {
-        return await _channel.invokeMethod<bool>('areScheduled', {'ids': ids});
+        return await _alarms.invokeMethod<bool>('areScheduled', {'ids': ids});
       }
       final pending = {for (final r in await _fln.pendingNotificationRequests()) r.id};
       final alarms = <String>{};
@@ -370,6 +389,7 @@ class NotificationsReminderPlatform implements ReminderPlatform {
 
   @override
   Future<List<ReminderAlert>> takeBackgroundSnoozes() async {
+    if (!_isIos) return _alertsOf(await _invokeAlarms<List<Object?>>('takeSnoozes'));
     final result = <ReminderAlert>[];
     try {
       final store = SharedPreferencesAsync();
@@ -378,10 +398,8 @@ class NotificationsReminderPlatform implements ReminderPlatform {
         final raw = await store.getString(key);
         await store.remove(key);
         if (raw == null) continue;
-        final m = jsonDecode(raw) as Map<String, dynamic>;
-        final alert = ReminderAlert.fromPayload(m['a'] as String?);
-        if (alert == null) continue;
-        result.add(alert.copyWith(fireAt: DateTime.fromMillisecondsSinceEpoch((m['f'] as num).toInt())));
+        final alert = ReminderAlert.fromPayload(raw);
+        if (alert != null) result.add(alert);
       }
     } catch (_) {
       // Unreadable: the snoozes still ring, they are just not tracked.
@@ -398,7 +416,7 @@ class NotificationsReminderPlatform implements ReminderPlatform {
   Future<void> _invoke(String method, [Object? args]) async {
     if (_isIos) return;
     try {
-      await _channel.invokeMethod<void>(method, args);
+      await _activity.invokeMethod<void>(method, args);
     } on MissingPluginException {
       // Not running in the app's activity.
     }
@@ -430,12 +448,7 @@ class NotificationsReminderPlatform implements ReminderPlatform {
     if (android == null) return result;
     result[ReminderPermission.notifications] = of(await android.areNotificationsEnabled());
     result[ReminderPermission.exactAlarms] = of(await android.canScheduleExactNotifications());
-    try {
-      result[ReminderPermission.fullScreen] =
-          of(await _channel.invokeMethod<bool>('canUseFullScreenIntent'));
-    } on MissingPluginException {
-      // Leave unsupported.
-    }
+    result[ReminderPermission.fullScreen] = of(await _alarms.invokeMethod<bool>('canUseFullScreenIntent'));
     return result;
   }
 
@@ -460,7 +473,7 @@ class NotificationsReminderPlatform implements ReminderPlatform {
           } else if (state == AlarmAuthorization.denied && openSettingsIfDenied) {
             // The "Alarms" switch is on the app's own page of the Settings
             // app (not its Notifications page).
-            await _channel.invokeMethod<void>('openAppSettings');
+            await _activity.invokeMethod<void>('openAppSettings');
           }
         } catch (_) {}
         _alarmKitUsable = null;
@@ -488,64 +501,86 @@ class NotificationsReminderPlatform implements ReminderPlatform {
 }
 
 // -----------------------------------------------------------------------------
-// Payload: the alert and its options, so that a notification can reschedule
-// itself (snooze) from the background isolate without the app's database.
+// Payload: the alert, and for an iOS alarm the options its "Snooze" button
+// needs to schedule it again from the background isolate, without the app.
 // -----------------------------------------------------------------------------
 
 @visibleForTesting
-String encodeReminderPayload(ReminderAlert alert, AlarmOptions options) =>
-    _encodePayload(alert, options);
-
-@visibleForTesting
-({ReminderAlert alert, AlarmOptions options})? decodeReminderPayload(String? payload) =>
-    _decodePayload(payload);
-
-String _encodePayload(ReminderAlert alert, AlarmOptions options) {
+String encodeReminderPayload(ReminderAlert alert, AlarmOptions options, {bool? ios}) {
   final prefix = alert.type == ReminderType.push ? _plainPrefix : _ringPrefix;
-  return '$prefix${jsonEncode({'a': jsonDecode(alert.toPayload()), 'o': options.toJson()})}';
+  return '$prefix${jsonEncode({
+        'a': jsonDecode(alert.toPayload()),
+        if (alert.type == ReminderType.alarm && (ios ?? Platform.isIOS)) 'o': options.toJson(),
+      })}';
 }
 
-({ReminderAlert alert, AlarmOptions options})? _decodePayload(String? payload) {
+@visibleForTesting
+({ReminderAlert alert, AlarmOptions? options})? decodeReminderPayload(String? payload) {
   if (payload == null) return null;
-  String json;
-  if (payload.startsWith(_ringPrefix)) {
-    json = payload.substring(_ringPrefix.length);
-  } else if (payload.startsWith(_plainPrefix)) {
-    json = payload.substring(_plainPrefix.length);
-  } else {
-    return null;
-  }
+  final prefix = [_ringPrefix, _plainPrefix].where(payload.startsWith).firstOrNull;
+  if (prefix == null) return null;
   try {
-    final m = jsonDecode(json) as Map<String, dynamic>;
+    final m = jsonDecode(payload.substring(prefix.length)) as Map<String, dynamic>;
     final alert = ReminderAlert.fromPayload(jsonEncode(m['a']));
     if (alert == null) return null;
-    return (alert: alert, options: AlarmOptions.fromJson(m['o'] as Map<String, dynamic>));
+    final options = m['o'] as Map<String, dynamic>?;
+    return (alert: alert, options: options == null ? null : AlarmOptions.fromJson(options));
   } catch (_) {
     return null;
   }
 }
 
-/// "Snooze" / "Stop" tapped on a notification while the app is not running.
-/// Runs in a separate isolate: no database, no time zone database (UTC is
-/// enough to compute "now + snooze").
+/// The alarms among [alerts] and everything the Android service needs to ring
+/// them without the app: times, texts and behaviour.
+@visibleForTesting
+Map<String, Object?> androidAlarmBatch(Iterable<ReminderAlert> alerts, AlarmOptions o) => {
+      'options': {
+        'sound': o.sound,
+        'vibrate': o.vibrate,
+        'autoStopMs': o.autoStop.inMilliseconds,
+        'snoozeMs': o.snooze.inMilliseconds,
+        'showDetails': o.showDetails,
+        'stop': o.stopLabel,
+        'snooze': o.snoozeLabel,
+        'missed': o.missedLabel,
+        'missedMany': o.missedManyLabel,
+        'hidden': o.hiddenLabel,
+        'channelAlarm': o.channelAlarmName,
+        'channelAlarmDescription': o.channelAlarmDescription,
+        'channelMissed': o.channelMissedName,
+        'channelMissedDescription': o.channelMissedDescription,
+      },
+      'alarms': [
+        for (final a in alerts)
+          if (a.type == ReminderType.alarm)
+            {
+              'id': a.id,
+              'at': a.fireAt.millisecondsSinceEpoch,
+              'title': a.title,
+              'body': a.body,
+              'payload': encodeReminderPayload(a, o, ios: false),
+              'snoozeId': snoozedAlertId(a.id),
+            },
+      ],
+    };
+
+/// "Snooze" tapped on the notification of an iOS alarm while the app is not
+/// running. Runs in a separate isolate: no database, no time zone database
+/// (UTC is enough to compute "now + snooze").
 @pragma('vm:entry-point')
 Future<void> reminderNotificationBackgroundHandler(NotificationResponse response) async {
   if (response.actionId != _actionSnooze) return; // Stop: already cancelled natively
   // Plugins implemented in Dart (notifications, preferences) in this isolate.
   DartPluginRegistrant.ensureInitialized();
-  final decoded = _decodePayload(response.payload);
-  if (decoded == null) return;
-  final at = tz.TZDateTime.now(tz.UTC).add(decoded.options.snooze);
-  final snoozed = decoded.alert.copyWith(
-    id: stableNotificationId('snooze:${decoded.alert.id}'),
-    fireAt: at,
-  );
+  final decoded = decodeReminderPayload(response.payload);
+  final options = decoded?.options;
+  if (decoded == null || options == null) return;
+  final at = tz.TZDateTime.now(tz.UTC).add(options.snooze);
+  final snoozed = decoded.alert.copyWith(id: snoozedAlertId(decoded.alert.id), fireAt: at);
   await NotificationsReminderPlatform._zonedSchedule(
-      FlutterLocalNotificationsPlugin(), snoozed, decoded.options, at);
+      FlutterLocalNotificationsPlugin(), snoozed, options, at);
   // Tell the app (cancelled with its event, known when tapped).
   try {
-    await SharedPreferencesAsync().setString(
-        '$_backgroundSnoozePrefix${snoozed.id}',
-        jsonEncode({'a': snoozed.toPayload(), 'f': at.millisecondsSinceEpoch}));
+    await SharedPreferencesAsync().setString('$_backgroundSnoozePrefix${snoozed.id}', snoozed.toPayload());
   } catch (_) {}
 }

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Language of the names of days and months: that of these texts. -->
+    <string name="week_widget_locale">en</string>
+    <string name="week_widget_label">Week</string>
+    <string name="week_widget_description">Your week, hour by hour</string>
+    <string name="week_widget_no_data">Open TimeFix to show your week</string>
+    <string name="week_widget_previous">Previous week</string>
+    <string name="week_widget_next">Next week</string>
+    <string name="week_widget_today">Back to today</string>
+    <string name="week_widget_new_event">New event</string>
+    <string name="week_widget_today_is">%s, today</string>
+    <string name="week_widget_declined">declined</string>
+    <plurals name="week_widget_earlier">
+        <item quantity="one">%d earlier event</item>
+        <item quantity="other">%d earlier events</item>
+    </plurals>
+    <plurals name="week_widget_later">
+        <item quantity="one">%d later event</item>
+        <item quantity="other">%d later events</item>
+    </plurals>
+    <plurals name="week_widget_more">
+        <item quantity="one">%d more event</item>
+        <item quantity="other">%d more events</item>
+    </plurals>
+</resources>

@@ -1,0 +1,1446 @@
+{
+ "version": 1,
+ "weeks": [
+  {
+   "start": "2026-10-12",
+   "at": 1791756000000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": []
+  },
+  {
+   "start": "2026-10-19",
+   "at": 1792360800000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": []
+  },
+  {
+   "start": "2026-10-26",
+   "at": 1792969200000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": []
+  },
+  {
+   "start": "2026-11-02",
+   "at": 1793574000000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1793606400000,
+     "end": 1793607300000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1793692800000,
+     "end": 1793693700000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1793779200000,
+     "end": 1793780100000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1793865600000,
+     "end": 1793866500000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1793952000000,
+     "end": 1793952900000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1794121200000,
+     "end": 1794124800000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2026-11-09",
+   "at": 1794178800000,
+   "hours": [
+    0,
+    24
+   ],
+   "allDay": [
+    {
+     "id": "holiday",
+     "title": "Armistice",
+     "start": 1794351600000,
+     "end": 1794438000000,
+     "color": 2,
+     "first": 2,
+     "last": 2,
+     "lane": 0
+    },
+    {
+     "id": "fair",
+     "title": "Salon à Lyon",
+     "start": 1794438000000,
+     "end": 1794610800000,
+     "color": 0,
+     "first": 3,
+     "last": 4,
+     "lane": 0
+    },
+    {
+     "id": "birthday",
+     "title": "Anniversaire de Zoé",
+     "start": 1794524400000,
+     "end": 1794610800000,
+     "color": 2,
+     "first": 4,
+     "last": 4,
+     "lane": 1
+    },
+    {
+     "id": "trip",
+     "title": "Voyage à Rome",
+     "start": 1794610800000,
+     "end": 1794956400000,
+     "color": 3,
+     "first": 5,
+     "last": 6,
+     "lane": 0,
+     "after": true
+    }
+   ],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1794211200000,
+     "end": 1794212100000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "review",
+     "title": "Revue de code",
+     "start": 1794229200000,
+     "end": 1794234600000,
+     "color": 0,
+     "day": 0,
+     "from": 840,
+     "to": 930,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1794297600000,
+     "end": 1794298500000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "dentist",
+     "title": "Dentiste",
+     "start": 1794304800000,
+     "end": 1794308400000,
+     "color": 2,
+     "day": 1,
+     "from": 660,
+     "to": 720,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1794384000000,
+     "end": 1794384900000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "project",
+     "title": "Atelier produit",
+     "start": 1794387600000,
+     "end": 1794394800000,
+     "color": 0,
+     "day": 2,
+     "from": 600,
+     "to": 720,
+     "left": 0.0,
+     "width": 0.5
+    },
+    {
+     "id": "call",
+     "title": "Appel client",
+     "start": 1794391200000,
+     "end": 1794396600000,
+     "color": 4,
+     "day": 2,
+     "from": 660,
+     "to": 750,
+     "left": 0.5,
+     "width": 0.5
+    },
+    {
+     "id": "lunch",
+     "title": "Déjeuner avec Paul",
+     "start": 1794396600000,
+     "end": 1794400200000,
+     "color": 2,
+     "day": 2,
+     "from": 750,
+     "to": 810,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1794470400000,
+     "end": 1794471300000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "blank",
+     "title": "(Sans titre)",
+     "start": 1794472200000,
+     "end": 1794475800000,
+     "color": 0,
+     "day": 3,
+     "from": 570,
+     "to": 630,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "training",
+     "title": "Formation sécurité",
+     "start": 1794488400000,
+     "end": 1794499200000,
+     "color": 5,
+     "declined": true,
+     "day": 3,
+     "from": 840,
+     "to": 1020,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1794556800000,
+     "end": 1794557700000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "party",
+     "title": "Fête chez Léa",
+     "start": 1794596400000,
+     "end": 1794614400000,
+     "color": 6,
+     "day": 4,
+     "from": 1200,
+     "to": 1440,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "party",
+     "title": "Fête chez Léa",
+     "start": 1794596400000,
+     "end": 1794614400000,
+     "color": 6,
+     "day": 5,
+     "from": 0,
+     "to": 60,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1794726000000,
+     "end": 1794729600000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2026-11-16",
+   "at": 1794783600000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [
+    {
+     "id": "trip",
+     "title": "Voyage à Rome",
+     "start": 1794610800000,
+     "end": 1794956400000,
+     "color": 3,
+     "first": 0,
+     "last": 1,
+     "lane": 0,
+     "before": true
+    }
+   ],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1794816000000,
+     "end": 1794816900000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1794902400000,
+     "end": 1794903300000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1794988800000,
+     "end": 1794989700000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1795075200000,
+     "end": 1795076100000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1795161600000,
+     "end": 1795162500000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1795330800000,
+     "end": 1795334400000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2026-11-23",
+   "at": 1795388400000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1795420800000,
+     "end": 1795421700000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1795507200000,
+     "end": 1795508100000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1795593600000,
+     "end": 1795594500000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1795680000000,
+     "end": 1795680900000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1795766400000,
+     "end": 1795767300000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1795935600000,
+     "end": 1795939200000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2026-11-30",
+   "at": 1795993200000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796025600000,
+     "end": 1796026500000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796112000000,
+     "end": 1796112900000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796198400000,
+     "end": 1796199300000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796284800000,
+     "end": 1796285700000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796371200000,
+     "end": 1796372100000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1796540400000,
+     "end": 1796544000000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2026-12-07",
+   "at": 1796598000000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796630400000,
+     "end": 1796631300000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796716800000,
+     "end": 1796717700000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796803200000,
+     "end": 1796804100000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796889600000,
+     "end": 1796890500000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1796976000000,
+     "end": 1796976900000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1797145200000,
+     "end": 1797148800000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2026-12-14",
+   "at": 1797202800000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1797235200000,
+     "end": 1797236100000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1797321600000,
+     "end": 1797322500000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1797408000000,
+     "end": 1797408900000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1797494400000,
+     "end": 1797495300000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1797580800000,
+     "end": 1797581700000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1797750000000,
+     "end": 1797753600000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2026-12-21",
+   "at": 1797807600000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1797840000000,
+     "end": 1797840900000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1797926400000,
+     "end": 1797927300000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1798012800000,
+     "end": 1798013700000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1798099200000,
+     "end": 1798100100000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1798185600000,
+     "end": 1798186500000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1798354800000,
+     "end": 1798358400000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2026-12-28",
+   "at": 1798412400000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1798444800000,
+     "end": 1798445700000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1798531200000,
+     "end": 1798532100000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1798617600000,
+     "end": 1798618500000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1798704000000,
+     "end": 1798704900000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1798790400000,
+     "end": 1798791300000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1798959600000,
+     "end": 1798963200000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2027-01-04",
+   "at": 1799017200000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1799049600000,
+     "end": 1799050500000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1799136000000,
+     "end": 1799136900000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1799222400000,
+     "end": 1799223300000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1799308800000,
+     "end": 1799309700000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1799395200000,
+     "end": 1799396100000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1799564400000,
+     "end": 1799568000000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2027-01-11",
+   "at": 1799622000000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1799654400000,
+     "end": 1799655300000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1799740800000,
+     "end": 1799741700000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1799827200000,
+     "end": 1799828100000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1799913600000,
+     "end": 1799914500000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1800000000000,
+     "end": 1800000900000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1800169200000,
+     "end": 1800172800000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2027-01-18",
+   "at": 1800226800000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1800259200000,
+     "end": 1800260100000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1800345600000,
+     "end": 1800346500000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1800432000000,
+     "end": 1800432900000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1800518400000,
+     "end": 1800519300000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1800604800000,
+     "end": 1800605700000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1800774000000,
+     "end": 1800777600000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2027-01-25",
+   "at": 1800831600000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1800864000000,
+     "end": 1800864900000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1800950400000,
+     "end": 1800951300000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1801036800000,
+     "end": 1801037700000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1801123200000,
+     "end": 1801124100000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1801209600000,
+     "end": 1801210500000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1801378800000,
+     "end": 1801382400000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  },
+  {
+   "start": "2027-02-01",
+   "at": 1801436400000,
+   "hours": [
+    8,
+    19
+   ],
+   "allDay": [],
+   "timed": [
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1801468800000,
+     "end": 1801469700000,
+     "color": 0,
+     "day": 0,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1801555200000,
+     "end": 1801556100000,
+     "color": 0,
+     "day": 1,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1801641600000,
+     "end": 1801642500000,
+     "color": 0,
+     "day": 2,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1801728000000,
+     "end": 1801728900000,
+     "color": 0,
+     "day": 3,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "standup",
+     "title": "Point du matin",
+     "start": 1801814400000,
+     "end": 1801815300000,
+     "color": 0,
+     "day": 4,
+     "from": 540,
+     "to": 570,
+     "left": 0.0,
+     "width": 1.0
+    },
+    {
+     "id": "run",
+     "title": "Course à pied",
+     "start": 1801983600000,
+     "end": 1801987200000,
+     "color": 1,
+     "day": 6,
+     "from": 480,
+     "to": 540,
+     "left": 0.0,
+     "width": 1.0
+    }
+   ]
+  }
+ ],
+ "colors": [
+  {
+   "fill": "#039BE5",
+   "text": "#1F1F1F",
+   "pastLight": {
+    "fill": "#8ACFF3",
+    "text": "#1F1F1F"
+   },
+   "pastDark": {
+    "fill": "#0B5074",
+    "text": "#FFFFFF"
+   }
+  },
+  {
+   "fill": "#0B8043",
+   "text": "#FFFFFF",
+   "pastLight": {
+    "fill": "#8EC3AA",
+    "text": "#1F1F1F"
+   },
+   "pastDark": {
+    "fill": "#0E442B",
+    "text": "#FFFFFF"
+   }
+  },
+  {
+   "fill": "#F6BF26",
+   "text": "#1F1F1F",
+   "pastLight": {
+    "fill": "#F8DF9D",
+    "text": "#1F1F1F"
+   },
+   "pastDark": {
+    "fill": "#78601E",
+    "text": "#FFFFFF"
+   }
+  },
+  {
+   "fill": "#F4511E",
+   "text": "#1F1F1F",
+   "pastLight": {
+    "fill": "#F7AD9A",
+    "text": "#1F1F1F"
+   },
+   "pastDark": {
+    "fill": "#772F1B",
+    "text": "#FFFFFF"
+   }
+  },
+  {
+   "fill": "#D50000",
+   "text": "#FFFFFF",
+   "pastLight": {
+    "fill": "#E9898C",
+    "text": "#1F1F1F"
+   },
+   "pastDark": {
+    "fill": "#690A0D",
+    "text": "#FFFFFF"
+   }
+  },
+  {
+   "fill": "#8E24AA",
+   "text": "#FFFFFF",
+   "pastLight": {
+    "fill": "#C999D9",
+    "text": "#1F1F1F"
+   },
+   "pastDark": {
+    "fill": "#491B5A",
+    "text": "#FFFFFF"
+   }
+  },
+  {
+   "fill": "#33B679",
+   "text": "#1F1F1F",
+   "pastLight": {
+    "fill": "#A0DBC3",
+    "text": "#1F1F1F"
+   },
+   "pastDark": {
+    "fill": "#205C44",
+    "text": "#FFFFFF"
+   }
+  }
+ ]
+}

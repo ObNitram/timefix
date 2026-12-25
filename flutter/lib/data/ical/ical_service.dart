@@ -62,12 +62,16 @@ class IcalService {
 
   /// Converts parsed VEVENTs into events of [calendarId]. Occurrence overrides
   /// (`RECURRENCE-ID`) become standalone events and are excluded from their
-  /// series.
+  /// series. Cancelled events are left out, but a cancelled occurrence is
+  /// still excluded from its series.
   ///
   /// [includeReminders] keeps the VALARMs (CalDAV accounts). Alarms of
   /// read-only subscriptions are ignored, like Google Calendar does.
+  ///
+  /// [selfAddresses] are the e-mail addresses of the account's owner, to know
+  /// which guest they are and what they answered.
   static List<CalendarEvent> toEvents(IcsCalendar cal, String calendarId,
-      {bool includeReminders = false}) {
+      {bool includeReminders = false, Set<String> selfAddresses = const {}}) {
     final masters = <String, IcsEvent>{};
     final overrides = <IcsEvent>[];
     for (final e in cal.events) {
@@ -81,26 +85,40 @@ class IcalService {
     for (final o in overrides) {
       extraExdates.putIfAbsent(o.uid, () => []).add(o.recurrenceId!);
     }
+    final self = {for (final a in selfAddresses) a.toLowerCase()};
 
-    CalendarEvent convert(IcsEvent e, String id) => CalendarEvent(
-          id: id,
-          calendarId: calendarId,
-          remoteId: e.uid,
-          title: e.summary,
-          description: e.description,
-          location: e.location,
-          start: e.start,
-          end: e.end,
-          allDay: e.allDay,
-          timeZone: e.timeZone,
-          rrule: e.recurrenceId == null ? e.rrule : null,
-          recurrenceId: e.recurrenceId,
-          reminders: includeReminders ? e.reminders : const <Reminder>[],
-          extraAlarms: includeReminders ? e.extraAlarms : const <String>[],
-          exdates: [...e.exdates, ...?extraExdates[e.uid]],
-          color: e.color == null ? null : _cssColor(e.color!),
-          updatedAt: e.lastModified,
-        );
+    CalendarEvent convert(IcsEvent e, String id) {
+      final attendees = [
+        for (final a in e.attendees)
+          self.contains(a.email.toLowerCase())
+              ? EventAttendee(
+                  email: a.email, name: a.name, status: a.status, isOrganizer: a.isOrganizer, isSelf: true)
+              : a,
+      ];
+      return CalendarEvent(
+        id: id,
+        calendarId: calendarId,
+        remoteId: e.uid,
+        title: e.summary,
+        description: e.description,
+        location: e.location,
+        start: e.start,
+        end: e.end,
+        allDay: e.allDay,
+        timeZone: e.timeZone,
+        rrule: e.recurrenceId == null ? e.rrule : null,
+        rdates: e.recurrenceId == null ? e.rdates : const [],
+        recurrenceId: e.recurrenceId,
+        recurrenceIdIsDate: e.recurrenceIdIsDate,
+        reminders: includeReminders ? e.reminders : const <Reminder>[],
+        extraAlarms: includeReminders ? e.extraAlarms : const <String>[],
+        exdates: e.recurrenceId == null ? [...e.exdates, ...?extraExdates[e.uid]] : const [],
+        color: e.color == null ? null : _cssColor(e.color!),
+        attendees: attendees,
+        selfResponse: attendees.where((a) => a.isSelf).firstOrNull?.status,
+        updatedAt: e.lastModified,
+      );
+    }
 
     final result = <CalendarEvent>[];
     for (final m in masters.values) {

@@ -1,0 +1,5 @@
+# Used by docker-compose.https.yml.
+{$TIMEFIX_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy server:8080
+}

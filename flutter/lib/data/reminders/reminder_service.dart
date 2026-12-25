@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show Color, Locale, PlatformDispatcher;
 
-import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, setEquals;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -32,10 +32,12 @@ const sentinelAlertId = 104;
 ///
 /// * Only the next alerts are scheduled (the platform's horizon, at most
 ///   [ReminderPlatform.maxPending]); [reschedule] runs on every app start,
-///   return to the foreground and data change.
+///   return to the foreground and data change, and in the background.
 /// * Alerts whose time has passed are never cancelled: they may be ringing
 ///   or waiting in the notification shade. They stay known for a week, so
 ///   that tapping them still works.
+/// * A reminder already due when its event arrives (created or synced late) is
+///   delivered at once as a notification, see [lateFor].
 /// * The first run of a process schedules everything again when the saved
 ///   alerts are no longer scheduled (force-stop, restored backup), as does
 ///   any change of permissions; otherwise only changed alerts are touched.
@@ -61,9 +63,14 @@ class ReminderService {
   static const _permissionsKey = 'reminderPermissions';
   static const _snoozesKey = 'snoozedReminders';
   static const _deliveredKey = 'deliveredReminders';
+  static const _testsKey = 'testReminders';
+  static const _calendarsKey = 'reminderCalendars';
 
   /// How long a delivered alert is still accepted when tapped.
   static const deliveredFor = Duration(days: 7);
+
+  /// A reminder due for less than this is still worth a notification.
+  static const lateFor = Duration(hours: 1);
 
   Future<void>? _running;
   bool _again = false;
@@ -79,6 +86,11 @@ class ReminderService {
   /// notification fires).
   ValueListenable<List<ReminderAlert>> get upcomingRingingListenable => _upcomingRinging;
   List<ReminderAlert> get upcomingRinging => _upcomingRinging.value;
+
+  final _plannedTypes = ValueNotifier<Set<ReminderType>>(const {});
+
+  /// Kinds of reminders still to come, which tell the permissions needed.
+  ValueListenable<Set<ReminderType>> get plannedTypesListenable => _plannedTypes;
 
   void _setUpcomingRinging(Iterable<ReminderAlert> alerts) {
     _upcomingRinging.value = [
@@ -97,19 +109,18 @@ class ReminderService {
       snooze: Duration(minutes: s.snoozeMinutes),
       stopLabel: l10n.alarmStop,
       snoozeLabel: l10n.alarmSnooze(s.snoozeMinutes),
-      dismissLabel: l10n.alarmDismiss,
       channelPushName: l10n.channelPush,
       channelPushDescription: l10n.channelPushDescription,
       channelFullScreenName: l10n.channelFullScreen,
       channelFullScreenDescription: l10n.channelFullScreenDescription,
       channelAlarmName: l10n.channelAlarm,
       channelAlarmDescription: l10n.channelAlarmDescription,
-      soundLabel: switch (s.alarmSound) {
-        'classic' => l10n.soundClassic,
-        'digital' => l10n.soundDigital,
-        'gentle' => l10n.soundGentle,
-        _ => l10n.soundSystem,
-      },
+      channelMissedName: l10n.channelMissed,
+      channelMissedDescription: l10n.channelMissedDescription,
+      missedLabel: l10n.alarmMissed,
+      missedManyLabel: l10n.alarmsMissed,
+      showDetails: s.lockScreenDetails,
+      hiddenLabel: l10n.reminderDetailsHidden,
     );
   }
 
@@ -181,6 +192,8 @@ class ReminderService {
   Future<void> _reschedule() async {
     final full = _fullNext;
     _fullNext = false;
+    // The background refresh runs in another isolate, with its own cache.
+    await prefs.reload();
     final l10n = localizations();
     // Alert texts are formatted outside of the widget tree.
     await initializeDateFormatting(l10n.localeName);
@@ -198,15 +211,14 @@ class ReminderService {
       for (final c in await repository.getCalendars())
         if (c.visible) c.id: c
     };
-    // Alerts may fire up to 4 weeks before the event, or after its start
-    // (all-day "the same day at 9:00").
-    final range = DateRange(
-      addDays(dateOnly(now), -2),
-      until.add(const Duration(days: 7 * 4 + 1)),
-    );
-    final events = await repository.eventsForRange(range, calendars.keys.toSet());
-    final occurrences = expandEvents(events, calendars, range);
+    // An alert fires at most this long before its event, or after its start
+    // (all-day "the same day at 9:00", an iCalendar alarm after the start).
+    const furthest = Duration(minutes: maxReminderMinutes + 24 * 60);
+    final range = DateRange(dateOnly(now.subtract(furthest)), until.add(furthest));
     final local = await repository.localReminders();
+    final events = (await repository.eventsForRange(range, calendars.keys.toSet()))
+        .where((e) => alertingReminders(e, local).isNotEmpty);
+    final occurrences = expandEvents(events, calendars, range);
     final snoozes = await _activeSnoozes(now);
     final previous = _loadState();
     if (full && !forceAll) {
@@ -234,14 +246,18 @@ class ReminderService {
       now: now,
       until: until.add(const Duration(days: 7 * 4)),
     );
+    final types = {for (final p in later) p.type, for (final s in snoozes) s.type};
+    if (!setEquals(types, _plannedTypes.value)) _plannedTypes.value = types;
 
     final options = alarmOptions;
-    final ringSig = '${options.sound}|${options.vibrate}|${options.autoStop.inMinutes}|${options.snoozeLabel}';
+    final ringSig = '${options.sound}|${options.vibrate}|${options.autoStop.inMinutes}|'
+        '${options.snoozeLabel}|${options.showDetails}';
     final alerts = <ReminderAlert>[for (final p in planned) alertFor(p)];
     final signatures = <int, String>{
+      // The body also changes with the time zone of the phone.
       for (var i = 0; i < planned.length; i++)
-        planned[i].notificationId:
-            '${planned[i].signature}|${l10n.localeName}|${planned[i].type == ReminderType.push ? '' : ringSig}',
+        planned[i].notificationId: '${planned[i].signature}|${alerts[i].body}|${l10n.localeName}|'
+            '${planned[i].type == ReminderType.push ? '' : ringSig}',
     };
 
     // Some reminders are left for later (cap or horizon): remind the user to
@@ -266,25 +282,42 @@ class ReminderService {
     final next = <int, ({String sig, int fireAt})>{
       for (final a in alerts) a.id: (sig: signatures[a.id]!, fireAt: a.fireAt.millisecondsSinceEpoch),
     };
-    await _addDelivered({
-      for (final e in previous.entries)
-        if (e.value.fireAt <= nowMs) e.key: e.value.fireAt
-    }, nowMs);
-
     // Cancel only alerts that are still pending; fired ones are left alone.
     final toCancel = [
       for (final e in previous.entries)
         if (e.value.fireAt > nowMs && next[e.key]?.sig != e.value.sig) e.key
     ];
-    if (toCancel.isNotEmpty) await platform.cancel(toCancel);
-    for (final a in alerts) {
-      if (!forceAll && previous[a.id]?.sig == next[a.id]!.sig) continue;
-      await platform.schedule(a, options);
-    }
-    if (forceAll) {
-      for (final s in snoozes) {
-        await platform.schedule(s, options);
-      }
+    await _addDelivered({
+      for (final e in previous.entries)
+        if (e.value.fireAt <= nowMs) e.key: e.value.fireAt,
+    }, nowMs);
+    // Lost while notifications are not allowed: the user is about to be asked.
+    final late = perms[ReminderPermission.notifications] == PermissionState.denied
+        ? const <PlannedReminder>[]
+        : _lateReminders(occurrences, local, now,
+            unsure: {for (final e in previous.entries) if (e.value.sig.isEmpty) e.key});
+    final toSchedule = [
+      for (final a in alerts)
+        if (forceAll || previous[a.id]?.sig != next[a.id]!.sig) a,
+      for (final p in late)
+        // In a moment and as a plain notification: an alarm ringing right
+        // after "Save" would be unwanted.
+        alertFor(p).copyWith(type: ReminderType.push, fireAt: now.add(const Duration(seconds: 3))),
+      if (forceAll) ...snoozes,
+    ];
+    await prefs.setStringList(_calendarsKey, calendars.keys.toList());
+    if (toCancel.isNotEmpty || toSchedule.isNotEmpty) {
+      // Remember the ids before touching them: if this run is interrupted,
+      // the next one cancels or schedules them again.
+      await _saveState({
+        for (final id in toCancel) id: (sig: '', fireAt: previous[id]!.fireAt),
+        for (final e in next.entries)
+          e.key: previous[e.key]?.sig == e.value.sig && !forceAll ? e.value : (sig: '', fireAt: e.value.fireAt),
+      });
+      if (toCancel.isNotEmpty) await platform.cancel(toCancel);
+      if (toSchedule.isNotEmpty) await platform.scheduleAll(toSchedule, options);
+      await _addDelivered(
+          {for (final p in late) p.notificationId: p.fireAt.millisecondsSinceEpoch}, nowMs);
     }
     await _saveState(next);
     await prefs.setString(_permissionsKey, fingerprint);
@@ -295,6 +328,41 @@ class ReminderService {
       ...snoozes,
       ...upcomingRinging.where((a) => testAlertIds.containsValue(a.id) && a.fireAt.isAfter(now)),
     ]);
+  }
+
+  /// Reminders whose time passed before they could be scheduled. Those of
+  /// calendars that were not there at the previous run are skipped (new
+  /// account, calendar shown again). The alerts [unsure] were being scheduled
+  /// when the last run was interrupted: twice is better than never.
+  List<PlannedReminder> _lateReminders(
+      List<EventOccurrence> occurrences, Map<String, List<Reminder>> local, DateTime now,
+      {required Set<int> unsure}) {
+    final known = prefs.getStringList(_calendarsKey)?.toSet();
+    if (known == null) return const [];
+    final delivered = _loadDelivered()..removeWhere((id, _) => unsure.contains(id));
+    final late = {
+      for (final p in overdueReminders(
+          occurrences: occurrences, localReminders: local, now: now, within: lateFor))
+        if (known.contains(p.occurrence.event.calendarId) && !delivered.containsKey(p.notificationId))
+          p.notificationId: p,
+    };
+    if (late.isEmpty || delivered.isEmpty) return [...late.values];
+    // An occurrence edited alone, or an event moved to another calendar, has a
+    // new id: its reminder replaces one delivered at the same time, which
+    // belongs to no event any more.
+    final current = {
+      for (final o in occurrences)
+        for (final r in alertingReminders(o.event, local))
+          PlannedReminder(occurrence: o, reminder: r).notificationId,
+    };
+    final replaced = [
+      for (final e in delivered.entries)
+        if (!current.contains(e.key)) e.value,
+    ];
+    return [
+      for (final p in late.values)
+        if (!replaced.remove(p.fireAt.millisecondsSinceEpoch)) p,
+    ];
   }
 
   Map<int, ({String sig, int fireAt})> _loadState() {
@@ -343,38 +411,43 @@ class ReminderService {
   // Snooze
   // ---------------------------------------------------------------------------
 
-  Map<int, ReminderAlert> _loadSnoozes() {
+  Map<int, ReminderAlert> _loadAlerts(String key) {
     try {
-      final raw = jsonDecode(prefs.getString(_snoozesKey) ?? '{}') as Map<String, dynamic>;
+      final raw = jsonDecode(prefs.getString(key) ?? '{}') as Map<String, dynamic>;
       return {
-        for (final e in raw.entries)
-          if (ReminderAlert.fromPayload(e.value['a'] as String) case final a?)
-            int.parse(e.key): a.copyWith(fireAt: DateTime.fromMillisecondsSinceEpoch((e.value['f'] as num).toInt())),
+        for (final e in raw.entries) int.parse(e.key): ?ReminderAlert.fromPayload(e.value as String?),
       };
     } catch (_) {
       return {};
     }
   }
 
-  Future<void> _saveSnoozes(Map<int, ReminderAlert> snoozes) => prefs.setString(
-      _snoozesKey,
-      jsonEncode({
-        for (final e in snoozes.entries)
-          '${e.key}': {'a': e.value.toPayload(), 'f': e.value.fireAt.millisecondsSinceEpoch},
-      }));
+  Future<void> _saveAlerts(String key, Map<int, ReminderAlert> alerts) =>
+      prefs.setString(key, jsonEncode({for (final e in alerts.entries) '${e.key}': e.value.toPayload()}));
 
   /// Snoozes, including those made from a notification while the app was
   /// not running (recorded by the platform).
   Future<Map<int, ReminderAlert>> _allSnoozes() async {
-    final snoozes = _loadSnoozes();
+    final snoozes = _loadAlerts(_snoozesKey);
     final background = await platform.takeBackgroundSnoozes();
     if (background.isEmpty) return snoozes;
     snoozes.addAll({for (final a in background) a.id: a});
-    await _saveSnoozes(snoozes);
+    await _saveAlerts(_snoozesKey, snoozes);
     return snoozes;
   }
 
-  /// Pending snoozes; those whose event was deleted are cancelled.
+  /// Whether an event still starts when the one of [alert] did. It can have
+  /// another id and title by now: one occurrence edited alone, another
+  /// calendar… Any event at that time will do: an alarm too many is better than
+  /// one missing.
+  Future<bool> _stillStarts(ReminderAlert alert) async {
+    final calendars = {for (final c in await repository.getCalendars()) c.id: c};
+    final range = DateRange(alert.start, alert.start.add(const Duration(minutes: 1)));
+    final events = await repository.eventsForRange(range, calendars.keys.toSet());
+    return expandEvents(events, calendars, range).any((o) => o.start.isAtSameMomentAs(alert.start));
+  }
+
+  /// Pending snoozes; those whose event was deleted or postponed are cancelled.
   Future<List<ReminderAlert>> _activeSnoozes(DateTime now) async {
     final snoozes = await _allSnoozes();
     final keep = <int, ReminderAlert>{};
@@ -383,11 +456,10 @@ class ReminderService {
     for (final e in snoozes.entries) {
       if (!e.value.fireAt.isAfter(now)) {
         fired[e.key] = e.value.fireAt.millisecondsSinceEpoch;
+        if (e.value.eventId == 'test') await _saveTest(e.value);
         continue;
       }
-      final eventId = e.value.eventId;
-      final exists = eventId == 'test' || await repository.getEvent(eventId) != null;
-      if (exists) {
+      if (e.value.eventId == 'test' || await _stillStarts(e.value)) {
         keep[e.key] = e.value;
       } else {
         gone.add(e.key);
@@ -395,7 +467,7 @@ class ReminderService {
     }
     if (gone.isNotEmpty) await platform.cancel(gone);
     await _addDelivered(fired, now.millisecondsSinceEpoch);
-    if (keep.length != snoozes.length) await _saveSnoozes(keep);
+    if (keep.length != snoozes.length) await _saveAlerts(_snoozesKey, keep);
     return keep.values.toList();
   }
 
@@ -404,26 +476,52 @@ class ReminderService {
     await platform.stop(alert.id);
     final at = _clock().add(alarmOptions.snooze);
     // Distinct id, tracked separately from planned alerts.
-    final snoozed = alert.copyWith(id: stableNotificationId('snooze:${alert.id}'), fireAt: at);
+    final snoozed = alert.copyWith(id: snoozedAlertId(alert.id), fireAt: at);
     await platform.schedule(snoozed, alarmOptions);
     final snoozes = await _allSnoozes()
       ..[snoozed.id] = snoozed;
-    await _saveSnoozes(snoozes);
+    await _saveAlerts(_snoozesKey, snoozes);
     _setUpcomingRinging([...upcomingRinging.where((a) => a.id != snoozed.id), snoozed]);
     return at;
   }
 
   Future<void> stop(ReminderAlert alert) => platform.stop(alert.id);
 
+  /// Ends [alert] when nobody answered.
+  Future<void> expire(ReminderAlert alert) => platform.expire(alert, alarmOptions);
+
+  /// Whether [alert] fired so recently that it should still ring.
+  bool isRecent(ReminderAlert alert) => !_clock().isAfter(alert.fireAt.add(alarmOptions.autoStop));
+
   /// Whether [id] is an alert this app scheduled, still to come or delivered
-  /// in the last [deliveredFor] (responses carrying other ids are ignored: on
-  /// Android anyone can send the launch intent).
+  /// in the last [deliveredFor].
   Future<bool> isKnownAlert(int id) async =>
-      testAlertIds.containsValue(id) ||
-      id == sentinelAlertId ||
       _loadState().containsKey(id) ||
       _loadDelivered().containsKey(id) ||
+      _recentTests().containsKey(id) ||
       (await _allSnoozes()).containsKey(id);
+
+  /// The alert behind [claimed], as received from the system. On Android any
+  /// app can send the launch intent with a made-up payload: null unless this
+  /// app scheduled the alert or it is really displayed, and the texts come
+  /// from the event rather than from the intent.
+  Future<ReminderAlert?> verify(ReminderAlert claimed) async {
+    final own = (await _allSnoozes())[claimed.id] ?? _recentTests()[claimed.id];
+    if (own != null) return own;
+    final known = await isKnownAlert(claimed.id);
+    if (known) {
+      final event = await repository.getEvent(claimed.eventId);
+      if (event != null) return claimed.describedBy(event, untitled: localizations().noTitle);
+    }
+    return await platform.isRinging(claimed.id) == true ? claimed : null;
+  }
+
+  /// Test alerts sent a moment ago, by id.
+  Map<int, ReminderAlert> _recentTests() =>
+      _loadAlerts(_testsKey)..removeWhere((_, a) => !isRecent(a));
+
+  Future<void> _saveTest(ReminderAlert alert) =>
+      _saveAlerts(_testsKey, _recentTests()..[alert.id] = alert);
 
   /// Delivers a sample alert of [type] in 5 seconds.
   Future<void> scheduleTest(ReminderType type, {Locale? locale}) async {
@@ -442,6 +540,7 @@ class ReminderService {
         event: event, start: event.start, end: event.end, color: const Color(0x00000000));
     final alert = alertFor(PlannedReminder(occurrence: occurrence, reminder: Reminder(0, type)), locale: locale)
         .copyWith(id: testAlertIds[type], fireAt: now.add(const Duration(seconds: 5)));
+    await _saveTest(alert);
     await platform.cancel([alert.id]);
     await platform.schedule(alert, alarmOptions);
     _setUpcomingRinging([...upcomingRinging.where((a) => a.id != alert.id), alert]);

@@ -13,7 +13,10 @@ abstract class CredentialStore {
 class SecureCredentialStore implements CredentialStore {
   const SecureCredentialStore();
 
-  static const _storage = FlutterSecureStorage();
+  /// Also readable while the iPhone is locked, once it was unlocked after a
+  /// restart: that is when calendars are refreshed in the background.
+  static const _storage = FlutterSecureStorage(
+      iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock));
 
   @override
   Future<String?> read(String key) => _storage.read(key: key);

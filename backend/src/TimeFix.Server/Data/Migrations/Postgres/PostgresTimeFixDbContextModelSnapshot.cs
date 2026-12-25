@@ -37,8 +37,16 @@ namespace TimeFix.Server.Data.Migrations.Postgres
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
 
+                    b.Property<string>("Components")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("DataBytes")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Description")
                         .HasColumnType("text");
@@ -47,6 +55,9 @@ namespace TimeFix.Server.Data.Migrations.Postgres
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
+
+                    b.Property<int>("ObjectCount")
+                        .HasColumnType("integer");
 
                     b.Property<int>("OwnerId")
                         .HasColumnType("integer");
@@ -62,6 +73,23 @@ namespace TimeFix.Server.Data.Migrations.Postgres
                         .IsUnique();
 
                     b.ToTable("Calendars");
+                });
+
+            modelBuilder.Entity("TimeFix.Server.Data.CalendarChange", b =>
+                {
+                    b.Property<int>("CalendarId")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("DeletedName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("CalendarId", "Revision");
+
+                    b.ToTable("CalendarChanges");
                 });
 
             modelBuilder.Entity("TimeFix.Server.Data.CalendarObject", b =>
@@ -103,6 +131,12 @@ namespace TimeFix.Server.Data.Migrations.Postgres
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Size")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Uid")
                         .IsRequired()
                         .HasMaxLength(512)
@@ -113,10 +147,30 @@ namespace TimeFix.Server.Data.Migrations.Postgres
                     b.HasIndex("CalendarId", "Name")
                         .IsUnique();
 
+                    b.HasIndex("CalendarId", "Revision");
+
                     b.HasIndex("CalendarId", "Uid")
                         .IsUnique();
 
                     b.ToTable("CalendarObjects");
+                });
+
+            modelBuilder.Entity("TimeFix.Server.Data.CalendarProperty", b =>
+                {
+                    b.Property<int>("CalendarId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("Xml")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("CalendarId", "Name");
+
+                    b.ToTable("CalendarProperties");
                 });
 
             modelBuilder.Entity("TimeFix.Server.Data.User", b =>
@@ -162,6 +216,15 @@ namespace TimeFix.Server.Data.Migrations.Postgres
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("TimeFix.Server.Data.CalendarChange", b =>
+                {
+                    b.HasOne("TimeFix.Server.Data.Calendar", null)
+                        .WithMany()
+                        .HasForeignKey("CalendarId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TimeFix.Server.Data.CalendarObject", b =>
                 {
                     b.HasOne("TimeFix.Server.Data.Calendar", "Calendar")
@@ -171,6 +234,15 @@ namespace TimeFix.Server.Data.Migrations.Postgres
                         .IsRequired();
 
                     b.Navigation("Calendar");
+                });
+
+            modelBuilder.Entity("TimeFix.Server.Data.CalendarProperty", b =>
+                {
+                    b.HasOne("TimeFix.Server.Data.Calendar", null)
+                        .WithMany()
+                        .HasForeignKey("CalendarId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TimeFix.Server.Data.Calendar", b =>

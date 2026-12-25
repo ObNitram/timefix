@@ -1,15 +1,14 @@
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TimeFix.Server.Auth;
 using TimeFix.Server.Data;
 
 namespace TimeFix.Server.CalDav;
 
 /// <summary>
-/// CalDAV server (RFC 4791 subset over WebDAV RFC 4918).
+/// CalDAV server (RFC 4791 over WebDAV RFC 4918, with the sync-collection
+/// report of RFC 6578).
 ///
 /// Layout:
 ///   /dav/principals/{user}/             principal (calendar-home-set)
@@ -17,23 +16,35 @@ namespace TimeFix.Server.CalDav;
 ///   /dav/calendars/{user}/{calendar}/   calendar collection
 ///   /dav/calendars/{user}/{calendar}/{name}.ics   calendar object
 /// Users only see their own resources.
+///
+/// This file finds the resources and dispatches the requests; the others hold
+/// the properties, the collections, the objects and the reports.
 /// </summary>
-public partial class CalDavHandler(TimeFixDbContext db, ILogger<CalDavHandler> logger, IConfiguration config)
+public partial class CalDavHandler(
+    TimeFixDbContext db, ILogger<CalDavHandler> logger, IOptions<CalDavOptions> options, TimeProvider time)
 {
     public static readonly string[] Methods =
-        ["PROPFIND", "PROPPATCH", "MKCALENDAR", "REPORT", "GET", "HEAD", "PUT", "DELETE"];
+        ["PROPFIND", "PROPPATCH", "MKCALENDAR", "REPORT", "GET", "HEAD", "PUT", "DELETE", "COPY", "MOVE"];
 
     public const string AllowHeader =
-        "OPTIONS, GET, HEAD, PUT, DELETE, PROPFIND, PROPPATCH, MKCALENDAR, REPORT";
+        "OPTIONS, GET, HEAD, PUT, DELETE, COPY, MOVE, PROPFIND, PROPPATCH, MKCALENDAR, REPORT";
 
     public const string DavHeader = "1, 3, calendar-access";
 
-    private long MaxResourceSize => config.GetValue("CalDav:MaxResourceSize", 1_000_000L);
+    /// <summary>What a request needs to know about an object. The text is only there when it was asked for.</summary>
+    private sealed record ObjectInfo(int Id, string Name, string ComponentType, string ETag, int Size, long Revision,
+        DateTime LastModified, long? FirstStartMs, long? LastEndMs, string? Data);
 
-    private sealed record Res(string Href, DavResourceKind Kind, Calendar? Calendar = null, CalendarObject? Object = null);
+    private sealed record Res(string Href, DavResourceKind Kind, Calendar? Calendar = null, ObjectInfo? Object = null)
+    {
+        /// <summary>Properties of the calendar set by clients, by name.</summary>
+        public IReadOnlyDictionary<XName, string> DeadProperties { get; init; } = new Dictionary<XName, string>();
+    }
 
+    private readonly CalDavOptions _options = options.Value;
     private User _user = null!;
     private string _base = "";
+    private CancellationToken _aborted;
 
     public static Task Options(HttpContext ctx)
     {
@@ -53,6 +64,7 @@ public partial class CalDavHandler(TimeFixDbContext db, ILogger<CalDavHandler> l
         }
         _user = user;
         _base = ctx.Request.PathBase.Value ?? "";
+        _aborted = ctx.RequestAborted;
         ctx.Response.Headers["DAV"] = DavHeader;
 
         var p = DavPath.Parse(path);
@@ -64,45 +76,62 @@ public partial class CalDavHandler(TimeFixDbContext db, ILogger<CalDavHandler> l
 
         try
         {
-            switch (ctx.Request.Method)
-            {
-                case "PROPFIND": await PropfindAsync(ctx, p); break;
-                case "PROPPATCH": await ProppatchAsync(ctx, p); break;
-                case "MKCALENDAR": await MkcalendarAsync(ctx, p); break;
-                case "REPORT": await ReportAsync(ctx, p); break;
-                case "GET": await GetAsync(ctx, p, includeBody: true); break;
-                case "HEAD": await GetAsync(ctx, p, includeBody: false); break;
-                case "PUT": await PutAsync(ctx, p); break;
-                case "DELETE": await DeleteAsync(ctx, p); break;
-                default:
-                    ctx.Response.Headers.Allow = AllowHeader;
-                    ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
-                    break;
-            }
+            await DispatchAsync(ctx, p);
         }
         catch (BadRequestException e)
         {
             ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+            ctx.Response.ContentType = "text/plain; charset=utf-8";
             await ctx.Response.WriteAsync(e.Message);
+        }
+        catch (DavException e)
+        {
+            if (e.Status == StatusCodes.Status405MethodNotAllowed) ctx.Response.Headers.Allow = AllowHeader;
+            if (e.Error is { } error) await DavXml.WriteAsync(ctx.Response, e.Status, error);
+            else ctx.Response.StatusCode = e.Status;
         }
     }
 
+    private Task DispatchAsync(HttpContext ctx, DavPath p) => ctx.Request.Method switch
+    {
+        "PROPFIND" => PropfindAsync(ctx, p),
+        "PROPPATCH" => ProppatchAsync(ctx, p),
+        "MKCALENDAR" => MkcalendarAsync(ctx, p),
+        "REPORT" => ReportAsync(ctx, p),
+        "GET" or "HEAD" => GetAsync(ctx, p),
+        "PUT" => PutAsync(ctx, p),
+        "DELETE" => DeleteAsync(ctx, p),
+        "COPY" => CopyOrMoveAsync(ctx, p, move: false),
+        "MOVE" => CopyOrMoveAsync(ctx, p, move: true),
+        _ => throw DavException.NotAllowed(),
+    };
+
     // -------------------------------------------------------------------------
-    // Resource resolution
+    // Reading
     // -------------------------------------------------------------------------
 
     private string PrincipalHref => DavPath.PrincipalHref(_base, _user.Username);
     private string HomeHref => DavPath.HomeHref(_base, _user.Username);
     private string CalendarHref(Calendar c) => DavPath.CalendarHref(_base, _user.Username, c.Slug);
-    private string ObjectHref(Calendar c, CalendarObject o) => DavPath.ObjectHref(_base, _user.Username, c.Slug, o.Name);
+    private string ObjectHref(Calendar c, string name) => DavPath.ObjectHref(_base, _user.Username, c.Slug, name);
 
-    private Task<Calendar?> FindCalendarAsync(string slug) =>
-        db.Calendars.FirstOrDefaultAsync(c => c.OwnerId == _user.Id && c.Slug == slug);
+    private IQueryable<Calendar> Calendars => db.Calendars.AsNoTracking().Where(c => c.OwnerId == _user.Id);
 
-    private Task<CalendarObject?> FindObjectAsync(Calendar cal, string name) =>
-        db.CalendarObjects.FirstOrDefaultAsync(o => o.CalendarId == cal.Id && o.Name == name);
+    private IQueryable<CalendarObject> ObjectsOf(Calendar cal) =>
+        db.CalendarObjects.AsNoTracking().Where(o => o.CalendarId == cal.Id);
 
-    private async Task<Res?> ResolveAsync(DavPath p)
+    private static IQueryable<ObjectInfo> Infos(IQueryable<CalendarObject> objects, bool withData) =>
+        objects.Select(o => new ObjectInfo(o.Id, o.Name, o.ComponentType, o.ETag, o.Size, o.Revision,
+            o.LastModified, o.FirstStartMs, o.LastEndMs, withData ? o.Data : null));
+
+    private Res CalendarRes(Calendar cal) => new(CalendarHref(cal), DavResourceKind.Calendar, cal);
+
+    private Res ObjectRes(Calendar cal, ObjectInfo info) =>
+        new(ObjectHref(cal, info.Name), DavResourceKind.Object, cal, info);
+
+    /// <summary>Finds the resource of a URL, without the text of objects.</summary>
+    /// <exception cref="DavException">404 when it does not exist.</exception>
+    private async Task<Res> ResolveAsync(DavPath p)
     {
         switch (p.Kind)
         {
@@ -111,20 +140,11 @@ public partial class CalDavHandler(TimeFixDbContext db, ILogger<CalDavHandler> l
             case DavResourceKind.Calendars: return new Res(_base + DavPath.Prefix + "/calendars/", p.Kind);
             case DavResourceKind.Principal: return new Res(PrincipalHref, p.Kind);
             case DavResourceKind.CalendarHome: return new Res(HomeHref, p.Kind);
-            case DavResourceKind.Calendar:
-            {
-                var cal = await FindCalendarAsync(p.Calendar!);
-                return cal is null ? null : new Res(CalendarHref(cal), p.Kind, cal);
-            }
-            case DavResourceKind.Object:
-            {
-                var cal = await FindCalendarAsync(p.Calendar!);
-                if (cal is null) return null;
-                var obj = await FindObjectAsync(cal, p.Object!);
-                return obj is null ? null : new Res(ObjectHref(cal, obj), p.Kind, cal, obj);
-            }
-            default: return null;
         }
+        var cal = await Calendars.FirstOrDefaultAsync(c => c.Slug == p.Calendar, _aborted) ?? throw DavException.NotFound();
+        if (p.Kind == DavResourceKind.Calendar) return CalendarRes(cal);
+        var info = await Infos(ObjectsOf(cal).Where(o => o.Name == p.Object), withData: false).FirstOrDefaultAsync(_aborted);
+        return info is null ? throw DavException.NotFound() : ObjectRes(cal, info);
     }
 
     private async Task<List<Res>> ChildrenAsync(Res r)
@@ -138,507 +158,111 @@ public partial class CalDavHandler(TimeFixDbContext db, ILogger<CalDavHandler> l
             case DavResourceKind.Calendars:
                 return [new Res(HomeHref, DavResourceKind.CalendarHome)];
             case DavResourceKind.CalendarHome:
-                var cals = await db.Calendars.Where(c => c.OwnerId == _user.Id).OrderBy(c => c.Id).ToListAsync();
-                return cals.Select(c => new Res(CalendarHref(c), DavResourceKind.Calendar, c)).ToList();
+                return (await Calendars.OrderBy(c => c.Id).ToListAsync(_aborted)).ConvertAll(CalendarRes);
             case DavResourceKind.Calendar:
-                var objs = await db.CalendarObjects.Where(o => o.CalendarId == r.Calendar!.Id)
-                    .OrderBy(o => o.Id).ToListAsync();
-                return objs.Select(o => new Res(ObjectHref(r.Calendar!, o), DavResourceKind.Object, r.Calendar, o)).ToList();
+                var infos = await Infos(ObjectsOf(r.Calendar!).OrderBy(o => o.Id), withData: false).ToListAsync(_aborted);
+                return infos.ConvertAll(o => ObjectRes(r.Calendar!, o));
             default:
                 return [];
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Properties
-    // -------------------------------------------------------------------------
+    /// <summary>Objects read at once: enough for speed, little enough for the memory.</summary>
+    private const int MaxBatchCount = 200;
+    private const int MaxBatchBytes = 4_000_000;
 
-    private static readonly XName[] AllProps =
-    [
-        Ns.Dav + "resourcetype", Ns.Dav + "displayname", Ns.Dav + "getetag", Ns.Dav + "getcontenttype",
-        Ns.Dav + "getcontentlength", Ns.Dav + "getlastmodified", Ns.CalServer + "getctag",
-        Ns.Apple + "calendar-color", Ns.CalDav + "calendar-description",
-        Ns.CalDav + "supported-calendar-component-set",
-    ];
-
-    private XElement Href(string href) => new(Ns.Dav + "href", href);
-
-    /// <summary>Returns the property value, or null when the resource does not have it.</summary>
-    private XElement? GetProperty(Res r, XName name)
+    /// <summary>
+    /// Adds the text to objects, by small batches so that a large calendar is
+    /// never in memory as a whole. Objects are read again with it, hence an ETag
+    /// that always goes with the text; one deleted meanwhile comes without
+    /// <see cref="Res.Object"/>. Resources of other kinds pass through.
+    /// </summary>
+    private async IAsyncEnumerable<Res> LoadedAsync(IEnumerable<Res> resources, bool withData)
     {
-        var cal = r.Calendar;
-        var obj = r.Object;
-        var isCollection = r.Kind != DavResourceKind.Object;
-
-        if (name == Ns.Dav + "resourcetype")
+        var batch = new List<Res>();
+        long bytes = 0;
+        foreach (var r in resources)
         {
-            var e = new XElement(name);
-            if (isCollection) e.Add(new XElement(Ns.Dav + "collection"));
-            if (r.Kind == DavResourceKind.Principal) e.Add(new XElement(Ns.Dav + "principal"));
-            if (r.Kind == DavResourceKind.Calendar) e.Add(new XElement(Ns.CalDav + "calendar"));
-            return e;
-        }
-        if (name == Ns.Dav + "displayname")
-        {
-            return r.Kind switch
+            if (!withData)
             {
-                DavResourceKind.Root => new XElement(name, "TimeFix"),
-                DavResourceKind.Principal or DavResourceKind.CalendarHome => new XElement(name, _user.Username),
-                DavResourceKind.Calendar => new XElement(name, cal!.DisplayName),
-                _ => null,
-            };
-        }
-        if (name == Ns.Dav + "current-user-principal") return new XElement(name, Href(PrincipalHref));
-        if (name == Ns.Dav + "principal-URL" && r.Kind == DavResourceKind.Principal)
-            return new XElement(name, Href(PrincipalHref));
-        if (name == Ns.Dav + "owner" && r.Kind is DavResourceKind.CalendarHome or DavResourceKind.Calendar or DavResourceKind.Object)
-            return new XElement(name, Href(PrincipalHref));
-        if (name == Ns.CalDav + "calendar-home-set" && r.Kind == DavResourceKind.Principal)
-            return new XElement(name, Href(HomeHref));
-        if (name == Ns.Dav + "current-user-privilege-set")
-        {
-            string[] privileges = ["read", "read-current-user-privilege-set", "write", "write-properties",
-                "write-content", "bind", "unbind"];
-            return new XElement(name, privileges.Select(p =>
-                new XElement(Ns.Dav + "privilege", new XElement(Ns.Dav + p))));
-        }
-        if (name == Ns.Dav + "supported-report-set" && r.Kind is DavResourceKind.Calendar or DavResourceKind.Object)
-        {
-            return new XElement(name,
-                new XElement(Ns.Dav + "supported-report", new XElement(Ns.Dav + "report", new XElement(Ns.CalDav + "calendar-query"))),
-                new XElement(Ns.Dav + "supported-report", new XElement(Ns.Dav + "report", new XElement(Ns.CalDav + "calendar-multiget"))));
-        }
-
-        if (cal is not null && r.Kind == DavResourceKind.Calendar)
-        {
-            if (name == Ns.CalServer + "getctag") return new XElement(name, CTagValue(cal));
-            if (name == Ns.Dav + "getetag") return new XElement(name, $"\"{CTagValue(cal)}\"");
-            if (name == Ns.CalDav + "calendar-description")
-                return cal.Description is null ? null : new XElement(name, cal.Description);
-            if (name == Ns.Apple + "calendar-color") return cal.Color is null ? null : new XElement(name, cal.Color);
-            if (name == Ns.CalDav + "supported-calendar-component-set")
-                return new XElement(name, new[] { "VEVENT", "VTODO", "VJOURNAL" }
-                    .Select(c => new XElement(Ns.CalDav + "comp", new XAttribute("name", c))));
-            if (name == Ns.CalDav + "supported-calendar-data")
-                return new XElement(name, new XElement(Ns.CalDav + "calendar-data",
-                    new XAttribute("content-type", "text/calendar"), new XAttribute("version", "2.0")));
-            if (name == Ns.CalDav + "max-resource-size") return new XElement(name, MaxResourceSize);
-        }
-
-        if (obj is not null)
-        {
-            if (name == Ns.Dav + "getetag") return new XElement(name, obj.ETag);
-            if (name == Ns.Dav + "getcontenttype")
-                return new XElement(name, $"text/calendar; charset=utf-8; component={obj.ComponentType.ToLowerInvariant()}");
-            if (name == Ns.Dav + "getcontentlength") return new XElement(name, Encoding.UTF8.GetByteCount(obj.Data));
-            if (name == Ns.Dav + "getlastmodified") return new XElement(name, obj.LastModified.ToString("R"));
-            if (name == Ns.CalDav + "calendar-data") return new XElement(name, obj.Data);
-        }
-        return null;
-    }
-
-    private static string CTagValue(Calendar c) => $"ctag-{c.CTag}";
-
-    private enum PropMode { Prop, AllProp, PropName }
-
-    private static (PropMode Mode, List<XName> Names) ParsePropRequest(XElement? container)
-    {
-        if (container is null) return (PropMode.AllProp, []);
-        if (container.Element(Ns.Dav + "propname") is not null) return (PropMode.PropName, []);
-        var prop = container.Element(Ns.Dav + "prop");
-        if (prop is null) return (PropMode.AllProp, []);
-        return (PropMode.Prop, prop.Elements().Select(e => e.Name).ToList());
-    }
-
-    private XElement BuildResponse(Res r, PropMode mode, IReadOnlyList<XName> names)
-    {
-        var props = new List<(XElement, int)>();
-        switch (mode)
-        {
-            case PropMode.AllProp:
-                foreach (var n in AllProps)
-                {
-                    var v = GetProperty(r, n);
-                    if (v is not null) props.Add((v, 200));
-                }
-                break;
-            case PropMode.PropName:
-                foreach (var n in AllProps)
-                {
-                    if (GetProperty(r, n) is not null) props.Add((new XElement(n), 200));
-                }
-                break;
-            default:
-                foreach (var n in names)
-                {
-                    var v = GetProperty(r, n);
-                    props.Add(v is null ? (new XElement(n), 404) : (v, 200));
-                }
-                break;
-        }
-        return DavXml.Response(r.Href, props);
-    }
-
-    // -------------------------------------------------------------------------
-    // PROPFIND
-    // -------------------------------------------------------------------------
-
-    private async Task PropfindAsync(HttpContext ctx, DavPath p)
-    {
-        var res = await ResolveAsync(p);
-        if (res is null)
-        {
-            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        var doc = await DavXml.ReadBodyAsync(ctx.Request);
-        if (doc?.Root is { } root && root.Name != Ns.Dav + "propfind")
-            throw new BadRequestException("Expected DAV:propfind");
-        var (mode, names) = ParsePropRequest(doc?.Root);
-
-        var depth = ctx.Request.Headers["Depth"].ToString();
-        var resources = new List<Res> { res };
-        if (depth != "0") resources.AddRange(await ChildrenAsync(res));
-
-        await DavXml.WriteAsync(ctx.Response, 207,
-            DavXml.Multistatus(resources.Select(r => BuildResponse(r, mode, names))));
-    }
-
-    // -------------------------------------------------------------------------
-    // PROPPATCH (calendar collections)
-    // -------------------------------------------------------------------------
-
-    [GeneratedRegex("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")]
-    private static partial Regex ColorRegex();
-
-    private static readonly HashSet<XName> WritableProps =
-    [
-        Ns.Dav + "displayname", Ns.CalDav + "calendar-description", Ns.Apple + "calendar-color",
-        Ns.Apple + "calendar-order",
-    ];
-
-    private async Task ProppatchAsync(HttpContext ctx, DavPath p)
-    {
-        var res = await ResolveAsync(p);
-        if (res is null)
-        {
-            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        var doc = await DavXml.ReadBodyAsync(ctx.Request);
-        if (doc?.Root is not { } root || root.Name != Ns.Dav + "propertyupdate")
-            throw new BadRequestException("Expected DAV:propertyupdate");
-
-        var updates = new List<(XElement Prop, bool Remove)>();
-        foreach (var op in root.Elements())
-        {
-            var remove = op.Name == Ns.Dav + "remove";
-            if (!remove && op.Name != Ns.Dav + "set") continue;
-            foreach (var prop in op.Elements(Ns.Dav + "prop").Elements()) updates.Add((prop, remove));
-        }
-
-        bool Valid((XElement Prop, bool Remove) u) =>
-            res.Kind == DavResourceKind.Calendar && WritableProps.Contains(u.Prop.Name) &&
-            (u.Remove || u.Prop.Name != Ns.Apple + "calendar-color" || ColorRegex().IsMatch(u.Prop.Value.Trim())) &&
-            (u.Remove || u.Prop.Name != Ns.Dav + "displayname" || u.Prop.Value.Trim().Length is > 0 and <= 256);
-
-        var allValid = updates.All(Valid);
-        if (allValid)
-        {
-            var cal = res.Calendar!;
-            foreach (var (prop, remove) in updates)
-            {
-                var value = prop.Value.Trim();
-                if (prop.Name == Ns.Dav + "displayname") cal.DisplayName = remove ? cal.Slug : value;
-                else if (prop.Name == Ns.CalDav + "calendar-description") cal.Description = remove ? null : value;
-                else if (prop.Name == Ns.Apple + "calendar-color") cal.Color = remove ? null : value;
+                yield return r;
+                continue;
             }
-            cal.CTag++;
+            batch.Add(r);
+            bytes += r.Object?.Size ?? 0;
+            if (batch.Count < MaxBatchCount && bytes < MaxBatchBytes) continue;
+            foreach (var loaded in await LoadBatchAsync(batch)) yield return loaded;
+            batch.Clear();
+            bytes = 0;
+        }
+        foreach (var loaded in await LoadBatchAsync(batch)) yield return loaded;
+    }
+
+    private async Task<List<Res>> LoadBatchAsync(List<Res> batch)
+    {
+        var ids = batch.Where(r => r.Object is not null).Select(r => r.Object!.Id).ToList();
+        if (ids.Count == 0) return [.. batch];
+        var infos = await Infos(db.CalendarObjects.AsNoTracking().Where(o => ids.Contains(o.Id)), withData: true)
+            .ToDictionaryAsync(o => o.Id, _aborted);
+        return batch.ConvertAll(r => r.Object is null ? r : r with { Object = infos.GetValueOrDefault(r.Object.Id) });
+    }
+
+    // -------------------------------------------------------------------------
+    // Writing
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// A calendar locked for a change. <paramref name="Change"/> is the entry
+    /// that this change adds to its history.
+    /// </summary>
+    private sealed record CalendarWrite(Calendar Calendar, CalendarChange Change);
+
+    /// <summary>
+    /// Runs a change as a whole or not at all: an exception, for example a
+    /// failed precondition, leaves nothing behind.
+    /// </summary>
+    private Task<T> InTransactionAsync<T>(Func<Task<T>> change) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var result = await change();
             await db.SaveChangesAsync();
-        }
+            await transaction.CommitAsync();
+            return result;
+        });
 
-        var statuses = updates.Select(u => (new XElement(u.Prop.Name), allValid ? 200 : Valid(u) ? 424 : 403));
-        await DavXml.WriteAsync(ctx.Response, 207, DavXml.Multistatus([DavXml.Response(res.Href, statuses)]));
+    /// <summary>
+    /// Gives a calendar its next revision. This must come first in the
+    /// transaction: it makes the other writers of the calendar wait, so what is
+    /// read and compared afterwards (ETags, UIDs, quotas) cannot change before
+    /// the commit. Returns null when the calendar does not exist.
+    /// </summary>
+    private async Task<CalendarWrite?> LockCalendarAsync(string slug)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var found = await db.Calendars.Where(c => c.OwnerId == _user.Id && c.Slug == slug)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.CTag, c => c.CTag >= now ? c.CTag + 1 : now));
+        if (found == 0) return null;
+
+        var cal = await db.Calendars.SingleAsync(c => c.OwnerId == _user.Id && c.Slug == slug);
+        var change = new CalendarChange { CalendarId = cal.Id, Revision = cal.CTag };
+        db.CalendarChanges.Add(change);
+        var oldest = now - (long)SyncToken.Retention.TotalMilliseconds;
+        await db.CalendarChanges.Where(c => c.CalendarId == cal.Id && c.Revision < oldest).ExecuteDeleteAsync();
+        return new CalendarWrite(cal, change);
     }
 
-    // -------------------------------------------------------------------------
-    // MKCALENDAR
-    // -------------------------------------------------------------------------
-
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
-    private static partial Regex SlugRegex();
-
-    private async Task MkcalendarAsync(HttpContext ctx, DavPath p)
+    /// <summary>Checks If-Match and If-None-Match (RFC 7232); <paramref name="etag"/> is null for a new resource.</summary>
+    private static void CheckPreconditions(HttpRequest request, string? etag)
     {
-        if (p.Kind != DavResourceKind.Calendar || !SlugRegex().IsMatch(p.Calendar!))
-        {
-            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-            return;
-        }
-        if (await FindCalendarAsync(p.Calendar!) is not null)
-        {
-            ctx.Response.Headers.Allow = AllowHeader;
-            ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
-            return;
-        }
-        var cal = new Calendar { OwnerId = _user.Id, Slug = p.Calendar!, DisplayName = p.Calendar! };
-        var doc = await DavXml.ReadBodyAsync(ctx.Request);
-        var props = doc?.Root?.Elements(Ns.Dav + "set").Elements(Ns.Dav + "prop").Elements() ?? [];
-        foreach (var prop in props)
-        {
-            var value = prop.Value.Trim();
-            if (prop.Name == Ns.Dav + "displayname" && value.Length is > 0 and <= 256) cal.DisplayName = value;
-            else if (prop.Name == Ns.CalDav + "calendar-description") cal.Description = value;
-            else if (prop.Name == Ns.Apple + "calendar-color" && ColorRegex().IsMatch(value)) cal.Color = value;
-        }
-        db.Calendars.Add(cal);
-        await db.SaveChangesAsync();
-        ctx.Response.StatusCode = StatusCodes.Status201Created;
-    }
-
-    // -------------------------------------------------------------------------
-    // REPORT
-    // -------------------------------------------------------------------------
-
-    private async Task ReportAsync(HttpContext ctx, DavPath p)
-    {
-        var res = await ResolveAsync(p);
-        if (res is null)
-        {
-            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        var doc = await DavXml.ReadBodyAsync(ctx.Request);
-        var root = doc?.Root ?? throw new BadRequestException("Missing REPORT body");
-        var (mode, names) = ParsePropRequest(root);
-
-        if (root.Name == Ns.CalDav + "calendar-query" && res.Calendar is not null)
-        {
-            var compFilter = root.Element(Ns.CalDav + "filter")?.Element(Ns.CalDav + "comp-filter")
-                ?.Element(Ns.CalDav + "comp-filter");
-            var component = compFilter?.Attribute("name")?.Value.ToUpperInvariant();
-            var range = compFilter?.Element(Ns.CalDav + "time-range");
-            long? start = ParseRangeBound(range?.Attribute("start")?.Value);
-            long? end = ParseRangeBound(range?.Attribute("end")?.Value);
-
-            var query = db.CalendarObjects.Where(o => o.CalendarId == res.Calendar.Id);
-            if (res.Object is not null) query = query.Where(o => o.Id == res.Object.Id);
-            if (component is not null) query = query.Where(o => o.ComponentType == component);
-            if (end is not null) query = query.Where(o => o.FirstStartMs == null || o.FirstStartMs < end);
-            if (start is not null) query = query.Where(o => o.LastEndMs == null || o.LastEndMs > start);
-            var objects = await query.OrderBy(o => o.Id).ToListAsync();
-
-            await DavXml.WriteAsync(ctx.Response, 207, DavXml.Multistatus(objects.Select(o =>
-                BuildResponse(new Res(ObjectHref(res.Calendar, o), DavResourceKind.Object, res.Calendar, o), mode, names))));
-            return;
-        }
-
-        if (root.Name == Ns.CalDav + "calendar-multiget")
-        {
-            var responses = new List<XElement>();
-            foreach (var hrefEl in root.Elements(Ns.Dav + "href"))
-            {
-                var target = DavPath.ParseHref(hrefEl.Value, _base);
-                Res? r = null;
-                if (target is { Kind: DavResourceKind.Object } && target.User == _user.Username)
-                    r = await ResolveAsync(target);
-                responses.Add(r is null
-                    ? DavXml.StatusResponse(hrefEl.Value.Trim(), 404)
-                    : BuildResponse(r, mode, names));
-            }
-            await DavXml.WriteAsync(ctx.Response, 207, DavXml.Multistatus(responses));
-            return;
-        }
-
-        await DavXml.WriteAsync(ctx.Response, 403, DavXml.Error(Ns.Dav + "supported-report"));
-    }
-
-    private static long? ParseRangeBound(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        var d = IcsInspector.ParseDate(value, out _) ?? throw new BadRequestException($"Invalid time-range value '{value}'");
-        return new DateTimeOffset(d).ToUnixTimeMilliseconds();
-    }
-
-    // -------------------------------------------------------------------------
-    // GET / HEAD
-    // -------------------------------------------------------------------------
-
-    private async Task GetAsync(HttpContext ctx, DavPath p, bool includeBody)
-    {
-        var res = await ResolveAsync(p);
-        if (res is null)
-        {
-            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        string body, etag;
-        switch (res.Kind)
-        {
-            case DavResourceKind.Object:
-                body = res.Object!.Data;
-                etag = res.Object.ETag;
-                ctx.Response.Headers.LastModified = res.Object.LastModified.ToString("R");
-                break;
-            case DavResourceKind.Calendar:
-                // Whole calendar as a single .ics file (export / subscription).
-                var data = await db.CalendarObjects.Where(o => o.CalendarId == res.Calendar!.Id)
-                    .OrderBy(o => o.Id).Select(o => o.Data).ToListAsync();
-                body = IcsInspector.Merge(data, res.Calendar!.DisplayName);
-                etag = $"\"{CTagValue(res.Calendar)}\"";
-                break;
-            default:
-                ctx.Response.Headers.Allow = AllowHeader;
-                ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
-                return;
-        }
-        ctx.Response.StatusCode = StatusCodes.Status200OK;
-        ctx.Response.ContentType = "text/calendar; charset=utf-8";
-        ctx.Response.Headers.ETag = etag;
-        var bytes = Encoding.UTF8.GetBytes(body);
-        ctx.Response.ContentLength = bytes.Length;
-        if (includeBody) await ctx.Response.Body.WriteAsync(bytes);
-    }
-
-    // -------------------------------------------------------------------------
-    // PUT
-    // -------------------------------------------------------------------------
-
-    private async Task PutAsync(HttpContext ctx, DavPath p)
-    {
-        if (p.Kind != DavResourceKind.Object || p.Object!.Length > 255)
-        {
-            ctx.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
-            return;
-        }
-        var cal = await FindCalendarAsync(p.Calendar!);
-        if (cal is null)
-        {
-            ctx.Response.StatusCode = StatusCodes.Status409Conflict;
-            return;
-        }
-
-        var contentType = ctx.Request.ContentType;
-        if (contentType is not null && !contentType.Contains("text/calendar", StringComparison.OrdinalIgnoreCase))
-        {
-            await DavXml.WriteAsync(ctx.Response, 415, DavXml.Error(Ns.CalDav + "supported-calendar-data"));
-            return;
-        }
-
-        using var buffer = new MemoryStream();
-        await ctx.Request.Body.CopyToAsync(buffer);
-        if (buffer.Length > MaxResourceSize)
-        {
-            await DavXml.WriteAsync(ctx.Response, 403, DavXml.Error(Ns.CalDav + "max-resource-size"));
-            return;
-        }
-        var data = Encoding.UTF8.GetString(buffer.ToArray());
-
-        IcsSummary summary;
-        try
-        {
-            summary = IcsInspector.Inspect(data);
-        }
-        catch (InvalidCalendarDataException e)
-        {
-            logger.LogInformation("Rejected invalid calendar data: {Message}", e.Message);
-            await DavXml.WriteAsync(ctx.Response, 403, DavXml.Error(Ns.CalDav + "valid-calendar-data"));
-            return;
-        }
-
-        var existing = await FindObjectAsync(cal, p.Object!);
-
-        // Preconditions (RFC 7232).
-        var ifNoneMatch = ctx.Request.Headers.IfNoneMatch.ToString();
-        var ifMatch = ctx.Request.Headers.IfMatch.ToString();
-        if ((ifNoneMatch.Trim() == "*" && existing is not null) ||
-            (ifMatch.Length > 0 && (existing is null || !EtagMatches(ifMatch, existing.ETag))))
-        {
-            ctx.Response.StatusCode = StatusCodes.Status412PreconditionFailed;
-            return;
-        }
-
-        var conflict = await db.CalendarObjects
-            .Where(o => o.CalendarId == cal.Id && o.Uid == summary.Uid && o.Name != p.Object)
-            .Select(o => o.Name).FirstOrDefaultAsync();
-        if (conflict is not null)
-        {
-            await DavXml.WriteAsync(ctx.Response, 403, DavXml.Error(Ns.CalDav + "no-uid-conflict",
-                DavPath.ObjectHref(_base, _user.Username, cal.Slug, conflict)));
-            return;
-        }
-
-        var etag = "\"" + Convert.ToHexString(SHA256.HashData(buffer.ToArray()))[..32].ToLowerInvariant() + "\"";
-        var created = existing is null;
-        var obj = existing ?? new CalendarObject
-        {
-            CalendarId = cal.Id, Name = p.Object!, Uid = summary.Uid, ComponentType = summary.ComponentType,
-            Data = data, ETag = etag,
-        };
-        obj.Uid = summary.Uid;
-        obj.ComponentType = summary.ComponentType;
-        obj.Data = data;
-        obj.ETag = etag;
-        obj.FirstStartMs = summary.FirstStartMs;
-        obj.LastEndMs = summary.LastEndMs;
-        obj.LastModified = DateTime.UtcNow;
-        if (created) db.CalendarObjects.Add(obj);
-
-        try
-        {
-            await db.SaveChangesAsync();
-        }
-        catch (DbUpdateException)
-        {
-            // Concurrent creation of the same name or UID.
-            ctx.Response.StatusCode = StatusCodes.Status409Conflict;
-            return;
-        }
-        await BumpCTagAsync(cal);
-
-        ctx.Response.Headers.ETag = etag;
-        ctx.Response.StatusCode = created ? StatusCodes.Status201Created : StatusCodes.Status204NoContent;
+        var ifMatch = request.Headers.IfMatch.ToString();
+        var ifNoneMatch = request.Headers.IfNoneMatch.ToString();
+        if ((ifMatch.Length > 0 && (etag is null || !EtagMatches(ifMatch, etag))) ||
+            (ifNoneMatch.Length > 0 && etag is not null && EtagMatches(ifNoneMatch, etag)))
+            throw DavException.PreconditionFailed();
     }
 
     private static bool EtagMatches(string header, string etag) =>
         header.Split(',').Select(v => v.Trim()).Any(v => v == "*" || v == etag || v == "W/" + etag);
-
-    private Task BumpCTagAsync(Calendar cal) =>
-        db.Calendars.Where(c => c.Id == cal.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.CTag, c => c.CTag + 1));
-
-    // -------------------------------------------------------------------------
-    // DELETE
-    // -------------------------------------------------------------------------
-
-    private async Task DeleteAsync(HttpContext ctx, DavPath p)
-    {
-        var res = await ResolveAsync(p);
-        if (res is null)
-        {
-            ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
-        var ifMatch = ctx.Request.Headers.IfMatch.ToString();
-        switch (res.Kind)
-        {
-            case DavResourceKind.Object:
-                if (ifMatch.Length > 0 && !EtagMatches(ifMatch, res.Object!.ETag))
-                {
-                    ctx.Response.StatusCode = StatusCodes.Status412PreconditionFailed;
-                    return;
-                }
-                db.CalendarObjects.Remove(res.Object!);
-                await db.SaveChangesAsync();
-                await BumpCTagAsync(res.Calendar!);
-                break;
-            case DavResourceKind.Calendar:
-                db.Calendars.Remove(res.Calendar!);
-                await db.SaveChangesAsync();
-                break;
-            default:
-                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return;
-        }
-        ctx.Response.StatusCode = StatusCodes.Status204NoContent;
-    }
 }

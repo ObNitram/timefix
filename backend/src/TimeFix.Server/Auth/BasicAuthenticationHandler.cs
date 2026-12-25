@@ -1,10 +1,8 @@
 using System.Net.Http.Headers;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using TimeFix.Server.Users;
 
@@ -14,23 +12,25 @@ namespace TimeFix.Server.Auth;
 /// HTTP Basic authentication (the scheme every CalDAV client supports).
 /// Must be served over HTTPS, typically behind a reverse proxy.
 ///
-/// Successful verifications are cached for a few minutes because password
-/// hashing is deliberately slow and CalDAV clients authenticate every request.
-/// Clients with too many failures are temporarily rejected.
+/// Answers 401 to wrong credentials, and 429 with Retry-After to a client that
+/// tried too many of them: a 401 would make it ask for a password that may be
+/// right.
 /// </summary>
 public class BasicAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    UserService users,
-    IMemoryCache cache)
+    LoginService logins,
+    LoginThrottle throttle)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "Basic";
     public const string AdminClaim = "timefix:admin";
-    public const int MaxFailures = 10;
-    private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan SuccessCache = TimeSpan.FromMinutes(5);
+
+    private sealed class TooManyFailuresException(TimeSpan retryAfter) : Exception("Too many failed attempts")
+    {
+        public TimeSpan RetryAfter => retryAfter;
+    }
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -40,13 +40,6 @@ public class BasicAuthenticationHandler(
             value.Parameter is null)
         {
             return AuthenticateResult.NoResult();
-        }
-
-        var ip = Context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        var failureKey = $"auth-failures:{ip}";
-        if (cache.TryGetValue(failureKey, out int failures) && failures >= MaxFailures)
-        {
-            return AuthenticateResult.Fail("Too many failed attempts");
         }
 
         string username, password;
@@ -63,30 +56,18 @@ public class BasicAuthenticationHandler(
             return AuthenticateResult.Fail("Invalid credentials");
         }
 
-        var user = await users.FindAsync(username);
-        var ok = false;
-        if (user is not null)
+        var client = ClientAddress.Key(Context);
+        var (user, retryAfter) = await logins.SignInAsync(client, username, password);
+        if (retryAfter is { } delay)
         {
-            // The key changes when the stored hash changes, so password resets
-            // invalidate the cache automatically.
-            var key = "auth-ok:" + Convert.ToHexString(SHA256.HashData(
-                Encoding.UTF8.GetBytes($"{user.Id}\n{user.PasswordHash}\n{password}")));
-            if (cache.TryGetValue(key, out _))
+            if (throttle.ShouldReport(client))
             {
-                ok = true;
+                Logger.LogWarning(
+                    "Too many wrong passwords from {Client}, last account tried: '{Username}'.", client, username);
             }
-            else if (users.VerifyPassword(user, password))
-            {
-                ok = true;
-                cache.Set(key, true, SuccessCache);
-            }
+            return AuthenticateResult.Fail(new TooManyFailuresException(delay));
         }
-
-        if (!ok || user is null)
-        {
-            cache.Set(failureKey, failures + 1, FailureWindow);
-            return AuthenticateResult.Fail("Invalid credentials");
-        }
+        if (user is null) return AuthenticateResult.Fail("Invalid credentials");
 
         var claims = new List<Claim>
         {
@@ -98,11 +79,17 @@ public class BasicAuthenticationHandler(
         return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
     }
 
-    protected override Task HandleChallengeAsync(AuthenticationProperties properties)
+    protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
     {
+        var result = await HandleAuthenticateOnceSafeAsync();
+        if (result.Failure is TooManyFailuresException failure)
+        {
+            Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            Response.SetRetryAfter(failure.RetryAfter);
+            return;
+        }
         Response.StatusCode = StatusCodes.Status401Unauthorized;
         Response.Headers.WWWAuthenticate = "Basic realm=\"TimeFix\", charset=\"UTF-8\"";
-        return Task.CompletedTask;
     }
 }
 

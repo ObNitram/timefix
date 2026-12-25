@@ -18,6 +18,14 @@
 	</dict>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>TimeFix fait sonner vos rappels « Alarme » comme un réveil. / TimeFix rings your “Alarm” reminders like an alarm clock.</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.obnitram.timefix.refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>TimeFix</string>
 	<key>CFBundleExecutable</key>
@@ -38,6 +46,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- The URLs of the widget are read by SceneDelegate.swift, they are not
+	     routes of the app. -->
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

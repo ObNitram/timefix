@@ -13,11 +13,16 @@ import 'package:timefix/ui/theme.dart';
 const _enabled = bool.fromEnvironment('SCREENSHOTS');
 
 void main() {
-  testWidgets('ring', (tester) async {
+  // Not in the test itself, whose fake clock never lets a file be read.
+  setUpAll(() async {
+    if (!_enabled) return;
     final dir = '${Platform.environment['FLUTTER_ROOT'] ?? '/opt/flutter'}/bin/cache/artifacts/material_fonts';
     Future<ByteData> load(String f) async => ByteData.sublistView(await File('$dir/$f').readAsBytes());
     await (FontLoader('Roboto')..addFont(load('Roboto-Regular.ttf'))..addFont(load('Roboto-Medium.ttf'))..addFont(load('Roboto-Light.ttf'))).load();
     await (FontLoader('MaterialIcons')..addFont(load('MaterialIcons-Regular.otf'))).load();
+  });
+
+  testWidgets('ring', (tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);

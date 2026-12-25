@@ -27,11 +27,10 @@ Future<void> ensureReminderPermissions(
 
   final before = await platform.permissions();
   var perms = before;
-  bool denied(ReminderPermission p) => perms[p] == PermissionState.denied;
 
   Future<void> askOnce(ReminderPermission p) async {
     final key = '$_askedKeyPrefix${p.name}';
-    if (!denied(p) || (prefs.getBool(key) ?? false)) return;
+    if (perms[p] != PermissionState.denied || (prefs.getBool(key) ?? false)) return;
     await prefs.setBool(key, true);
     await platform.request(p);
     perms = await platform.permissions();
@@ -47,29 +46,39 @@ Future<void> ensureReminderPermissions(
     unawaited(container.read(reminderServiceProvider).reschedule());
   }
 
-  String? hint;
-  ReminderPermission? fix;
-  if (denied(ReminderPermission.notifications)) {
-    hint = l10n.notificationPermissionHint;
-    fix = ReminderPermission.notifications;
-  } else if (types.any((t) => t != ReminderType.push) && denied(ReminderPermission.fullScreen)) {
-    hint = l10n.fullScreenPermissionHint;
-    fix = ReminderPermission.fullScreen;
-  } else if (denied(ReminderPermission.exactAlarms)) {
-    hint = l10n.permissionExactAlarms;
-    fix = ReminderPermission.exactAlarms;
+  final permission = missingReminderPermission(types, perms);
+  if (permission == null || messenger == null) return;
+  // Already said above the calendar (see ReminderPermissionBanner).
+  final planned = container.read(reminderServiceProvider).plannedTypesListenable.value;
+  if (missingReminderPermission(planned, perms) == permission &&
+      container.read(postponedPermissionProvider) != permission) {
+    return;
   }
-  if (hint != null && fix != null && messenger != null) {
-    final permission = fix;
-    messenger.showSnackBar(SnackBar(
-      content: Text(hint),
-      duration: const Duration(seconds: 8),
-      action: SnackBarAction(
-        label: l10n.grant,
-        onPressed: () => grantReminderPermission(container, permission),
-      ),
-    ));
+  messenger.showSnackBar(SnackBar(
+    content: Text(switch (permission) {
+      ReminderPermission.fullScreen => l10n.fullScreenPermissionHint,
+      ReminderPermission.exactAlarms => l10n.permissionExactAlarms,
+      _ => l10n.notificationPermissionHint,
+    }),
+    duration: const Duration(seconds: 8),
+    action: SnackBarAction(
+      label: l10n.grant,
+      onPressed: () => grantReminderPermission(container, permission),
+    ),
+  ));
+}
+
+/// The permission missing for reminders of these [types], most important
+/// first; null when they can all be delivered.
+ReminderPermission? missingReminderPermission(
+    Set<ReminderType> types, Map<ReminderPermission, PermissionState> permissions) {
+  bool denied(ReminderPermission p) => permissions[p] == PermissionState.denied;
+  if (types.isEmpty) return null;
+  if (denied(ReminderPermission.notifications)) return ReminderPermission.notifications;
+  if (types.any((t) => t != ReminderType.push) && denied(ReminderPermission.fullScreen)) {
+    return ReminderPermission.fullScreen;
   }
+  return denied(ReminderPermission.exactAlarms) ? ReminderPermission.exactAlarms : null;
 }
 
 const _askedKeyPrefix = 'reminderPermissionAsked.';

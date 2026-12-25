@@ -2,8 +2,8 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- Needed in release builds to download iCal feeds and reach Google Calendar. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Reminders (flutter_local_notifications). POST_NOTIFICATIONS and VIBRATE
-         come from the plugin's manifest. -->
+    <!-- Reminders. The other permissions come from the manifests of
+         flutter_local_notifications and packages/timefix_reminders. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Exact timing: calendar apps may use USE_EXACT_ALARM (Android 13+);
          Android 12 needs SCHEDULE_EXACT_ALARM. -->
@@ -32,26 +32,55 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- The address of an .ics file is not a page of the app:
+                 see LaunchRequests.kt. -->
+            <meta-data
+                android:name="flutter_deeplinking_enabled"
+                android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
-        <!-- flutter_local_notifications: delivery, reschedule after reboot /
-             update, and notification actions (Stop / Snooze). -->
+        <!-- "Add to calendar" of other apps, .ics files, launcher shortcut. -->
+        <activity
+            android:name=".NewEventActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+                <data android:mimeType="vnd.android.cursor.item/event" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="text/calendar" />
+            </intent-filter>
+        </activity>
+        <!-- Delivery of the notifications of flutter_local_notifications. -->
         <receiver android:exported="false"
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <!-- Schedules everything again; it calls the receiver of
+             flutter_local_notifications, which must not be declared too. -->
         <receiver android:exported="false"
-            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            android:name=".BootReceiver">
             <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
-        <receiver android:exported="false"
-            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Menu of a long press on the app's icon. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_event"
+        android:enabled="true"
+        android:icon="@mipmap/ic_shortcut_new_event"
+        android:shortcutShortLabel="@string/new_event">
+        <intent
+            android:action="android.intent.action.INSERT"
+            android:targetPackage="com.obnitram.timefix"
+            android:targetClass="com.obnitram.timefix.NewEventActivity" />
+    </shortcut>
+</shortcuts>

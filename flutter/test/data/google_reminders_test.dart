@@ -16,7 +16,7 @@ class FailingPatchGateway extends FakeGoogleGateway {
   bool failPatch = false;
   @override
   Future<gcal.Event> patchEvent(String calendarId, String eventId, gcal.Event event) {
-    if (failPatch) throw Exception('offline');
+    if (failPatch) throw gcal.DetailedApiRequestError(403, 'Refused');
     return super.patchEvent(calendarId, eventId, event);
   }
 }
@@ -55,7 +55,8 @@ void main() {
       gEvent('S_1', 11, series: 'S'),
       gEvent('S_2', 12, series: 'S'),
     ];
-    sync = SyncService(repository: repo, ical: IcalService(), google: google);
+    sync = SyncService(
+        repository: repo, ical: IcalService(), google: google, now: () => DateTime(2026, 11, 10));
     events = EventService(repository: repo, google: google, sync: sync);
     await sync.ensureLocalCalendar('Mon calendrier');
     await sync.addGoogleAccount();
@@ -127,10 +128,7 @@ void main() {
     expect((await repo.localReminders()).containsKey(first.event.id), isFalse);
 
     // The alarm is removed for the whole series.
-    await events.update(
-        original: await occ('S_1'),
-        edited: first.event.copyWith(title: 'Gym', reminders: const []),
-        deviceScope: RecurrenceScope.all);
+    await events.setDeviceReminders((await occ('S_1')).event, const [], wholeSeries: true);
     final local = await repo.localReminders();
     expect(local, isEmpty);
     expect(effectiveReminders((await occ('S_2')).event, local), isEmpty);

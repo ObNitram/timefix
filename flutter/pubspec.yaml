@@ -38,11 +38,12 @@ dependencies:
   sqflite: ^2.4.5
   path: ^1.9.1
   intl: ^0.20.3
-  rrule: ^0.2.18
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
   uuid: ^4.6.0
   shared_preferences: ^2.5.6
+  # From 2.5.0 to 2.5.4, the end of a background task broke those of the app.
+  shared_preferences_android: ^2.5.5
   http: ^1.6.0
   google_sign_in: ^7.2.0
   googleapis: ^17.0.0
@@ -55,6 +56,14 @@ dependencies:
   flutter_local_notifications: ^23.0.0
   alarm_kit: ^0.1.1
   path_provider: ^2.1.6
+  dynamic_color: ^2.1.0
+  workmanager: ^0.10.11
+  package_info_plus: ^10.2.2
+  url_launcher: ^6.3.3
+  timefix_reminders:
+    path: packages/timefix_reminders
+  timefix_widget:
+    path: packages/timefix_widget
 
 dev_dependencies:
   flutter_test:

@@ -1,66 +1,145 @@
 // Renders the main screens to PNG files (in build/screenshots/), with the
 // real Roboto and Material Icons fonts. Skipped by default; run with:
 //   flutter test test/screenshot_test.dart --update-goldens --dart-define=SCREENSHOTS=true
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:timefix/core/colors.dart';
+import 'package:timefix/data/caldav/pending_changes.dart';
+import 'package:timefix/data/calendar_repository.dart';
+import 'package:timefix/domain/models.dart';
+import 'package:timefix/state/providers.dart';
 import 'package:timefix/state/settings.dart';
 
 import 'helpers.dart';
 
 const _enabled = bool.fromEnvironment('SCREENSHOTS');
 
-Future<void> _loadFonts() async {
-  final root = Platform.environment['FLUTTER_ROOT'] ?? '/opt/flutter';
-  final dir = '$root/bin/cache/artifacts/material_fonts';
-  Future<ByteData> load(String f) async =>
-      ByteData.sublistView(await File('$dir/$f').readAsBytes());
-  final roboto = FontLoader('Roboto')
-    ..addFont(load('Roboto-Regular.ttf'))
-    ..addFont(load('Roboto-Medium.ttf'))
-    ..addFont(load('Roboto-Bold.ttf'));
-  await roboto.load();
-  await (FontLoader('MaterialIcons')..addFont(load('MaterialIcons-Regular.otf'))).load();
+/// The usual test data, with a few events that are drawn differently.
+Future<CalendarRepository> _busyRepository() async {
+  final repo = await seededRepository(today: DateTime(2026, 11, 10));
+  CalendarEvent event(String id, String title, DateTime start, DateTime end,
+          {bool allDay = false, AttendeeStatus? answer, PaletteColor? color}) =>
+      CalendarEvent(
+        id: id,
+        calendarId: 'local:default',
+        title: title,
+        start: start,
+        end: end,
+        allDay: allDay,
+        selfResponse: answer,
+        color: color?.color,
+      );
+  for (final e in [
+    event('s1', 'Point produit', DateTime(2026, 11, 10, 9, 30), DateTime(2026, 11, 10, 10, 30),
+        color: calendarPalette[9]),
+    event('s2', 'Afterwork', DateTime(2026, 11, 10, 18), DateTime(2026, 11, 10, 20),
+        answer: AttendeeStatus.declined, color: calendarPalette[0]),
+    event('s3', 'Train pour Lyon', DateTime(2026, 11, 11, 15), DateTime(2026, 11, 11, 17, 15),
+        color: calendarPalette[2]),
+    event('s4', 'Conférence Flutter', DateTime(2026, 11, 10), DateTime(2026, 11, 12),
+        allDay: true, color: calendarPalette[7]),
+    event('s5', 'Dentiste', DateTime(2026, 11, 9, 14), DateTime(2026, 11, 9, 14, 30),
+        color: calendarPalette[3]),
+  ]) {
+    await repo.upsertEvent(e);
+  }
+  return repo;
 }
 
 void main() {
   setUpAll(() async {
-    if (_enabled) await _loadFonts();
+    if (_enabled) await loadAppFonts();
   });
+
+  const phone = Size(411, 891);
 
   Future<void> shoot(
     WidgetTester tester,
     String name, {
     CalendarViewMode view = CalendarViewMode.schedule,
     Brightness brightness = Brightness.light,
+    Size size = phone,
+    double textScale = 1,
     Future<void> Function()? before,
   }) async {
     tester.platformDispatcher.localesTestValue = const [Locale('fr', 'FR')];
     tester.platformDispatcher.platformBrightnessTestValue = brightness;
-    tester.view.physicalSize = const Size(1080, 2340);
-    tester.view.devicePixelRatio = 2.625;
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    tester.view.physicalSize = size * 2;
+    tester.view.devicePixelRatio = 2;
+    // Status bar and gesture navigation bar.
+    tester.view.padding = const FakeViewPadding(top: 48, bottom: 48);
+    tester.view.viewPadding = const FakeViewPadding(top: 48, bottom: 48);
     addTearDown(tester.view.reset);
-    final repo = await seededRepository();
-    await tester.pumpWidget(await buildTestApp(
-      repository: repo,
-      prefs: {'viewMode': view.index},
-    ));
-    await tester.pumpAndSettle();
-    if (before != null) await before();
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('../build/screenshots/$name.png'),
-    );
+    // Tests replace shadows by black outlines.
+    debugDisableShadows = false;
+    try {
+      await tester.pumpWidget(await buildTestApp(
+        repository: await _busyRepository(),
+        now: DateTime(2026, 11, 10, 11, 20),
+        prefs: {'viewMode': view.name},
+        overrides: [
+          pendingChangesProvider.overrideWith(
+              (ref) async => const PendingChanges(waiting: 1, eventIds: {'2'})),
+        ],
+      ));
+      await tester.pumpAndSettle();
+      if (before != null) await before();
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('../build/screenshots/$name.png'),
+      );
+    } finally {
+      debugDisableShadows = true;
+    }
   }
 
-  testWidgets('schedule', (t) => shoot(t, 'schedule'), skip: !_enabled);
-  testWidgets('week', (t) => shoot(t, 'week', view: CalendarViewMode.week), skip: !_enabled);
-  testWidgets('month', (t) => shoot(t, 'month', view: CalendarViewMode.month), skip: !_enabled);
-  testWidgets('month_dark',
-      (t) => shoot(t, 'month_dark', view: CalendarViewMode.month, brightness: Brightness.dark),
-      skip: !_enabled);
+  for (final view in CalendarViewMode.values) {
+    for (final brightness in Brightness.values) {
+      final name = '${view.name}_${brightness.name}';
+      testWidgets(name, (t) => shoot(t, name, view: view, brightness: brightness), skip: !_enabled);
+    }
+    testWidgets('${view.name}_landscape',
+        (t) => shoot(t, '${view.name}_landscape', view: view, size: const Size(800, 360)),
+        skip: !_enabled);
+    testWidgets('${view.name}_tablet',
+        (t) => shoot(t, '${view.name}_tablet', view: view, size: const Size(1280, 800)),
+        skip: !_enabled);
+    testWidgets('${view.name}_large_font',
+        (t) => shoot(t, '${view.name}_large_font', view: view, textScale: 2),
+        skip: !_enabled);
+  }
+  testWidgets('month_banner', (t) async {
+    await shoot(t, 'month_banner', before: () async {
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -1500));
+      await t.pumpAndSettle();
+    });
+  }, skip: !_enabled);
+  testWidgets('new_event_block', (t) async {
+    await shoot(t, 'new_event_block', view: CalendarViewMode.threeDays, before: () async {
+      await t.tapAt(const Offset(230, 600));
+      await t.pumpAndSettle();
+    });
+  }, skip: !_enabled);
+  testWidgets('drag_event', (t) async {
+    TestGesture? finger;
+    await shoot(t, 'drag_event', view: CalendarViewMode.week, before: () async {
+      finger = await t.startGesture(t.getCenter(find.text('Déjeuner avec Paul')));
+      await t.pump(const Duration(milliseconds: 700));
+      await finger!.moveBy(const Offset(100, 100));
+      await t.pump();
+    });
+    await finger?.up();
+    await t.pumpAndSettle();
+  }, skip: !_enabled);
+  testWidgets('mini_calendar_landscape', (t) async {
+    await shoot(t, 'mini_calendar_landscape', view: CalendarViewMode.month, size: const Size(800, 360),
+        before: () async {
+      await t.tap(find.byIcon(Icons.arrow_drop_down));
+      await t.pumpAndSettle();
+    });
+  }, skip: !_enabled);
   testWidgets('drawer', (t) async {
     await shoot(t, 'drawer', before: () async {
       await t.tap(find.byTooltip('Ouvrir le menu'));
@@ -138,7 +217,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Ajouter un calendrier'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Compte CalDAV'));
+      await t.tap(find.text('Serveur TimeFix ou CalDAV'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextFormField).at(0), 'https://cal.exemple.fr');
       await t.enterText(find.byType(TextFormField).at(1), 'marie');

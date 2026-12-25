@@ -191,11 +191,12 @@ docker compose exec db psql -U timefix -c '\password'
 Après 10 mots de passe différents refusés en 5 minutes pour un compte, ce compte
 est bloqué pour ce client jusqu'à la fin des 5 minutes (code `429`). Les autres
 comptes et les autres clients ne sont pas concernés, et un appareil qui s'est
-connecté dans les deux dernières heures continue de fonctionner. Un client qui
-échoue 100 fois, tous comptes confondus, ne peut plus essayer de comptes jamais
-utilisés depuis son adresse. Un client est une adresse IPv4 ou un réseau IPv6
-(`/64`). Le journal du serveur indique son adresse, une seule fois par période de
-5 minutes.
+connecté dans les deux dernières heures continue de fonctionner, sauf si plus de
+300 autres essais arrivent de la même adresse pendant ces 5 minutes : il doit
+alors attendre lui aussi. Un client qui échoue 100 fois, tous comptes confondus,
+ne peut plus essayer de comptes jamais utilisés depuis son adresse. Un client est
+une adresse IPv4 ou un réseau IPv6 (`/64`). Le journal du serveur indique son
+adresse, une seule fois par période de 5 minutes.
 
 ## Mise à jour
 
@@ -299,7 +300,9 @@ calendrier : si deux appareils modifient en même temps la même version d'un
   est refusé (`valid-sync-token`) et le client retélécharge le calendrier.
 * `free-busy-query` : les heures occupées d'un calendrier, sans aucun détail. Ce
   qui ne peut pas être calculé (fuseau inconnu, règle de répétition non valide)
-  est annoncé largement, comme « occupé, à confirmer » (`BUSY-TENTATIVE`).
+  est annoncé largement, comme « occupé, à confirmer » (`BUSY-TENTATIVE`). Les
+  journées entières et les heures sans fuseau sont comptées dans le fuseau de la
+  requête, sinon dans celui du calendrier (`calendar-timezone`), sinon en UTC.
 
 `calendar-data` accepte `expand` (les occurrences d'une série, en UTC),
 `limit-recurrence-set` et le choix des composants et propriétés. Une série

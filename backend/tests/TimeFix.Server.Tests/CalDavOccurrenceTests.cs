@@ -267,4 +267,17 @@ public class CalDavOccurrenceTests : IDisposable
         Assert.Equal(1, lines.Count(l => l == "BEGIN:VCALENDAR"));
         Assert.Equal(4, lines.Count(l => l == "BEGIN:VEVENT"));
     }
+
+    /// <summary>The name of a zone is a text in its definition, and a parameter in the dates.</summary>
+    [Theory]
+    [InlineData("(UTC+01:00) Amsterdam\\, Berlin", "\"(UTC+01:00) Amsterdam, Berlin\"")]
+    [InlineData("\"Office time\"", "\"Office time\"")]
+    [InlineData("Office Time", "OFFICE TIME")]
+    public async Task The_export_keeps_the_definition_of_an_unknown_zone(string defined, string used)
+    {
+        await PutAsync("a", $"BEGIN:VTIMEZONE\nTZID:{defined}\nBEGIN:STANDARD\nDTSTART:19700101T000000\nTZOFFSETFROM:+0100\nTZOFFSETTO:+0100\nEND:STANDARD\nEND:VTIMEZONE",
+            $"BEGIN:VEVENT\nUID:a\nDTSTART;TZID={used}:20261110T090000\nEND:VEVENT");
+        var lines = (await _admin.GetStringAsync(Cal)).Split("\r\n").ToList();
+        Assert.Equal([$"TZID:{defined}"], Values(lines, "TZID"));
+    }
 }

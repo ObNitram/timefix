@@ -7,7 +7,9 @@ namespace TimeFix.Server.CalDav;
 /// <summary>
 /// Collects the busy periods of a calendar for a free-busy-query (RFC 4791
 /// §7.10). Nothing but the times leaves the server. Hours that may be busy, for
-/// example in an unknown time zone, are tentative: they must not look free.
+/// example in an unknown time zone, are tentative: they must not look free. Days
+/// and times without a zone are in UTC when neither the query nor the calendar
+/// gives one, as §7.3 allows.
 /// </summary>
 public sealed class FreeBusy(TimeRange range)
 {

@@ -169,7 +169,9 @@ Android, aussi dans Paramètres → « Ajouter le widget à l'écran d'accueil �
   iPad, les flèches demandent iOS 17.
 * **Mise à jour** : à chaque changement dans l'app, à chaque synchronisation (donc
   aussi par l'actualisation en arrière-plan) et quand le jour change. La ligne
-  « maintenant » avance par quarts d'heure.
+  « maintenant » avance par quarts d'heure. Après un voyage dans un autre fuseau,
+  le widget de l'iPhone demande d'ouvrir l'app pour recalculer les heures ; celui
+  d'Android le fait seul.
 
 Fonctionnement : l'app calcule d'avance 17 semaines (récurrences, chevauchements,
 couleurs) et les donne au widget dans un fichier JSON
@@ -332,7 +334,7 @@ TZ=Europe/Paris flutter test
 ```
 
 Les changements d'heure ne sont vérifiés que si la machine est dans un fuseau
-qui en a : c'est le rôle de `TZ`. La CI lance les tests dans trois fuseaux.
+qui en a : c'est le rôle de `TZ`. La CI lance les tests dans quatre fuseaux.
 
 Les tests couvrent le calcul des récurrences (y compris changement d'heure),
 le parseur et le générateur iCal, le client CalDAV, les algorithmes de

@@ -211,5 +211,10 @@
   "notificationPermissionHint": "Allow notifications to receive your reminders.",
   "fullScreenPermissionHint": "Full-screen reminders and alarms need a permission to show over the lock screen.",
   "remindersSentinel": "Open TimeFix to schedule your next reminders.",
-  "repeatSeries": "Part of a series"
+  "repeatSeries": "Part of a series",
+  "networkError": "Server unreachable. Check your connection.",
+  "insecureUrlError": "{host} is not on your local network. Use an https:// address to protect your password.",
+  "serverRedirectError": "This server redirects to {url}. If you trust that address, enter it directly.",
+  "wrongPasswordError": "The current password is wrong.",
+  "passwordRejectedError": "The server refuses this new password. {reason}"
 }

@@ -9,6 +9,7 @@ import '../../core/text.dart';
 import '../../domain/models.dart';
 import '../../domain/reminders.dart';
 import '../../domain/search_results.dart';
+import '../caldav/resource_store.dart';
 import '../calendar_repository.dart';
 
 /// SQLite implementation of [CalendarRepository].
@@ -129,7 +130,8 @@ class SqliteCalendarRepository implements CalendarRepository {
   }
 
   /// v4: type of RECURRENCE-ID, RDATE, guests, color seen on the server,
-  /// search without accents.
+  /// search without accents, text of the CalDAV resources and changes made
+  /// offline.
   static Future<void> _migrateToV4(Database db) async {
     final batch = db.batch();
     batch.execute('ALTER TABLE calendars ADD COLUMN remote_color INTEGER');
@@ -140,6 +142,36 @@ class SqliteCalendarRepository implements CalendarRepository {
     // Title, location and description in lower case without accents.
     batch.execute('ALTER TABLE events ADD COLUMN search_text TEXT');
     batch.execute('CREATE INDEX idx_events_remote ON events(calendar_id, remote_id)');
+    batch.execute('ALTER TABLE calendars ADD COLUMN collection_token TEXT');
+    // One event row per modified occurrence, but a single text for the series:
+    // it has its own table.
+    batch.execute('''
+      CREATE TABLE caldav_resources (
+        calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+        href TEXT NOT NULL,
+        version TEXT,
+        sent_as TEXT,
+        ics TEXT NOT NULL,
+        PRIMARY KEY (calendar_id, href)
+      )''');
+    batch.execute('''
+      CREATE TABLE pending_changes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+        href TEXT NOT NULL,
+        deleted INTEGER NOT NULL,
+        is_new INTEGER NOT NULL,
+        base_etag TEXT,
+        sent TEXT,
+        created_with TEXT,
+        title TEXT NOT NULL,
+        start TEXT,
+        conflict INTEGER NOT NULL,
+        theirs_deleted INTEGER NOT NULL,
+        theirs TEXT,
+        theirs_etag TEXT,
+        UNIQUE (calendar_id, href)
+      )''');
     // The new columns are filled from the CalDAV data: download it again.
     batch.execute(
         "UPDATE calendars SET sync_token = NULL WHERE source_id IN (SELECT id FROM sources WHERE type = 'caldav')");
@@ -204,6 +236,15 @@ class SqliteCalendarRepository implements CalendarRepository {
       );
 
   @override
+  Future<void> recordSync(String sourceId, {DateTime? at, String? error}) => _db.update(
+      'sources',
+      error == null
+          ? {'last_synced_at': at?.millisecondsSinceEpoch, 'last_error': null}
+          : {'last_error': error},
+      where: 'id = ?',
+      whereArgs: [sourceId]);
+
+  @override
   Future<void> deleteSource(String id) =>
       _db.delete('sources', where: 'id = ?', whereArgs: [id]);
 
@@ -237,21 +278,35 @@ class SqliteCalendarRepository implements CalendarRepository {
   }
 
   @override
-  Future<void> upsertCalendar(CalendarInfo c) => _upsert(
-        'calendars',
-        {
-          'id': c.id,
-          'source_id': c.sourceId,
-          'remote_id': c.remoteId,
-          'name': c.name,
-          'color': c.color.toARGB32(),
-          'remote_color': c.remoteColor?.toARGB32(),
-          'visible': c.visible ? 1 : 0,
-          'read_only': c.readOnly ? 1 : 0,
-          'sort_order': c.sortOrder,
-          'sync_token': c.syncToken,
-        },
-      );
+  Future<void> upsertCalendar(CalendarInfo c) => _upsert('calendars', _calendarToRow(c));
+
+  Map<String, Object?> _calendarToRow(CalendarInfo c) => {
+        'id': c.id,
+        'source_id': c.sourceId,
+        'remote_id': c.remoteId,
+        'name': c.name,
+        'color': c.color.toARGB32(),
+        'remote_color': c.remoteColor?.toARGB32(),
+        'visible': c.visible ? 1 : 0,
+        'read_only': c.readOnly ? 1 : 0,
+        'sort_order': c.sortOrder,
+        'sync_token': c.syncToken,
+      };
+
+  @override
+  Future<CalendarInfo?> saveServerCalendar(CalendarInfo calendar) => _db.transaction((txn) async {
+        final rows = await txn.query('calendars', where: 'id = ?', whereArgs: [calendar.id]);
+        if (rows.isEmpty) {
+          final sources =
+              await txn.query('sources', columns: ['id'], where: 'id = ?', whereArgs: [calendar.sourceId]);
+          if (sources.isEmpty) return null;
+          await txn.insert('calendars', _calendarToRow(calendar));
+          return calendar;
+        }
+        final merged = mergeServerCalendar(_calendarFromRow(rows.first), calendar);
+        await txn.update('calendars', _calendarToRow(merged), where: 'id = ?', whereArgs: [merged.id]);
+        return merged;
+      });
 
   @override
   Future<void> deleteCalendar(String id) =>
@@ -332,6 +387,7 @@ class SqliteCalendarRepository implements CalendarRepository {
       _db.transaction((txn) async {
         if (within == null) {
           await txn.delete('events', where: 'calendar_id = ?', whereArgs: [calendarId]);
+          await txn.delete('caldav_resources', where: 'calendar_id = ?', whereArgs: [calendarId]);
         } else {
           await txn.delete('events',
               where: 'calendar_id = ? AND start_ms < ? AND end_ms > ?',
@@ -376,6 +432,25 @@ class SqliteCalendarRepository implements CalendarRepository {
         where: 'calendar_id = ? AND href = ?', whereArgs: [calendarId, href]);
     return rows.map(_eventFromRow).toList();
   }
+
+  @override
+  Future<T> resourceTransaction<T>(Future<T> Function(ResourceTransaction txn) action) =>
+      _db.transaction((txn) => action(_SqliteResourceTransaction(this, txn)));
+
+  @override
+  Future<List<PendingChange>> pendingChanges() async => [
+        for (final r in await _db.query('pending_changes',
+            columns: _SqliteResourceTransaction.pendingColumns, orderBy: 'id'))
+          _SqliteResourceTransaction.pendingFromRow(r),
+      ];
+
+  @override
+  Future<Set<String>> pendingEventIds() async => {
+        for (final r in await _db.rawQuery('''
+          SELECT e.id FROM pending_changes p
+          JOIN events e ON e.href = p.href AND e.calendar_id = p.calendar_id'''))
+          r['id'] as String,
+      };
 
   @override
   Future<List<String>> seriesMemberIds(String calendarId, {String? recurringRemoteId, String? uid}) async {
@@ -507,4 +582,168 @@ class SqliteCalendarRepository implements CalendarRepository {
           : DateTime.fromMillisecondsSinceEpoch(r['updated_at'] as int),
     );
   }
+}
+
+class _SqliteResourceTransaction implements ResourceTransaction {
+  _SqliteResourceTransaction(this._repo, this._txn);
+
+  final SqliteCalendarRepository _repo;
+  final Transaction _txn;
+
+  static const _byRef = 'calendar_id = ? AND href = ?';
+
+  /// All but the texts, which can be large.
+  static const pendingColumns = [
+    'id', 'calendar_id', 'href', 'deleted', 'is_new', 'base_etag', 'created_with', 'title', 'start', //
+    'conflict', 'theirs_deleted', 'theirs_etag',
+  ];
+
+  static PendingChange pendingFromRow(Map<String, Object?> r, {List<String> sent = const [], String? theirs}) =>
+      PendingChange(
+        id: r['id'] as int,
+        ref: (calendarId: r['calendar_id'] as String, href: r['href'] as String),
+        deleted: r['deleted'] == 1,
+        isNew: r['is_new'] == 1,
+        baseEtag: r['base_etag'] as String?,
+        sent: sent,
+        createdWith: [
+          if (r['created_with'] case final String json)
+            for (final item in jsonDecode(json) as List)
+              (calendarId: (item as List)[0] as String, href: item[1] as String),
+        ],
+        title: r['title'] as String,
+        start: r['start'] == null ? null : DateTime.parse(r['start'] as String).toLocal(),
+        conflict: r['conflict'] == 1,
+        theirsDeleted: r['theirs_deleted'] == 1,
+        theirs: theirs,
+        theirsEtag: r['theirs_etag'] as String?,
+      );
+
+  /// Reads a text in pieces: Android cannot return a row larger than 2 MB
+  /// (an event with an attached file).
+  Future<String?> _readText(String table, String column, ResourceRef ref) async {
+    const size = 200000;
+    final text = StringBuffer();
+    for (var from = 1;; from += size) {
+      final rows = await _txn.rawQuery(
+          'SELECT substr($column, ?, ?) AS part FROM $table WHERE $_byRef',
+          [from, size, ref.calendarId, ref.href]);
+      final part = rows.firstOrNull?['part'] as String?;
+      if (part == null) return null;
+      text.write(part);
+      if (part.runes.length < size) return text.toString();
+    }
+  }
+
+  @override
+  Future<ResourceState> read(ResourceRef ref) async {
+    final args = [ref.calendarId, ref.href];
+    final resource = (await _txn.query('caldav_resources',
+            columns: ['version', 'sent_as'], where: _byRef, whereArgs: args))
+        .firstOrNull;
+    final pending =
+        (await _txn.query('pending_changes', columns: pendingColumns, where: _byRef, whereArgs: args))
+            .firstOrNull;
+    final sent = pending == null ? null : await _readText('pending_changes', 'sent', ref);
+    return ResourceState(
+      ref,
+      resource: resource == null
+          ? null
+          : StoredResource(
+              ics: (await _readText('caldav_resources', 'ics', ref))!,
+              version: resource['version'] as String?,
+              sentAs: resource['sent_as'] as String?,
+            ),
+      events: [
+        for (final r in await _txn.query('events', where: _byRef, whereArgs: args)) _repo._eventFromRow(r),
+      ],
+      pending: pending == null
+          ? null
+          : pendingFromRow(
+              pending,
+              sent: sent == null ? const [] : (jsonDecode(sent) as List).cast<String>(),
+              theirs: await _readText('pending_changes', 'theirs', ref),
+            ),
+    );
+  }
+
+  @override
+  Future<void> write(Iterable<ResourceState> states) async {
+    final batch = _txn.batch();
+    for (final s in states) {
+      final args = [s.ref.calendarId, s.ref.href];
+      batch.delete('events', where: _byRef, whereArgs: args);
+      for (final e in s.events) {
+        batch.insert('events', _repo._eventToRow(e), conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      if (s.resource case final resource?) {
+        batch.insert(
+            'caldav_resources',
+            {
+              'calendar_id': s.ref.calendarId,
+              'href': s.ref.href,
+              'version': resource.version,
+              'sent_as': resource.sentAs,
+              'ics': resource.ics,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      } else {
+        batch.delete('caldav_resources', where: _byRef, whereArgs: args);
+      }
+      batch.delete('pending_changes', where: _byRef, whereArgs: args);
+      if (s.pending case final pending?) batch.insert('pending_changes', _pendingToRow(pending));
+    }
+    await batch.commit(noResult: true);
+  }
+
+  static Map<String, Object?> _pendingToRow(PendingChange p) => {
+        'id': p.id,
+        'calendar_id': p.ref.calendarId,
+        'href': p.ref.href,
+        'deleted': p.deleted ? 1 : 0,
+        'is_new': p.isNew ? 1 : 0,
+        'base_etag': p.baseEtag,
+        'sent': p.sent.isEmpty ? null : jsonEncode(p.sent),
+        'created_with': p.createdWith.isEmpty
+            ? null
+            : jsonEncode([for (final r in p.createdWith) [r.calendarId, r.href]]),
+        'title': p.title,
+        'start': p.start?.toUtc().toIso8601String(),
+        'conflict': p.conflict ? 1 : 0,
+        'theirs_deleted': p.theirsDeleted ? 1 : 0,
+        'theirs': p.theirs,
+        'theirs_etag': p.theirsEtag,
+      };
+
+  @override
+  Future<Map<String, String?>> versions(String calendarId) async => {
+        for (final r in await _txn.rawQuery('''
+          SELECT href, version FROM caldav_resources WHERE calendar_id = ?1
+          UNION ALL
+          SELECT DISTINCT href, etag FROM events WHERE calendar_id = ?1 AND href IS NOT NULL
+            AND href NOT IN (SELECT href FROM caldav_resources WHERE calendar_id = ?1)''', [calendarId]))
+          r['href'] as String: r['version'] as String?,
+      };
+
+  @override
+  Future<Set<String>> pendingHrefs(String calendarId) async => {
+        for (final r in await _txn.query('pending_changes',
+            columns: ['href'], where: 'calendar_id = ?', whereArgs: [calendarId]))
+          r['href'] as String,
+      };
+
+  @override
+  Future<SyncMarkers?> markers(String calendarId) async {
+    final row = (await _txn.query('calendars',
+            columns: ['sync_token', 'collection_token'], where: 'id = ?', whereArgs: [calendarId]))
+        .firstOrNull;
+    return row == null
+        ? null
+        : (ctag: row['sync_token'] as String?, syncToken: row['collection_token'] as String?);
+  }
+
+  @override
+  Future<void> setMarkers(String calendarId, SyncMarkers markers) => _txn.update(
+      'calendars', {'sync_token': markers.ctag, 'collection_token': markers.syncToken},
+      where: 'id = ?', whereArgs: [calendarId]);
 }

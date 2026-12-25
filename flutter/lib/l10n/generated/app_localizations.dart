@@ -1369,6 +1369,36 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Fait partie d\'une série'**
   String get repeatSeries;
+
+  /// No description provided for @networkError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Serveur injoignable. Vérifiez votre connexion.'**
+  String get networkError;
+
+  /// No description provided for @insecureUrlError.
+  ///
+  /// In fr, this message translates to:
+  /// **'{host} n\'est pas sur votre réseau local. Utilisez une adresse https:// pour protéger votre mot de passe.'**
+  String insecureUrlError(String host);
+
+  /// No description provided for @serverRedirectError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce serveur renvoie vers {url}. Si vous faites confiance à cette adresse, saisissez-la directement.'**
+  String serverRedirectError(String url);
+
+  /// No description provided for @wrongPasswordError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le mot de passe actuel est incorrect.'**
+  String get wrongPasswordError;
+
+  /// No description provided for @passwordRejectedError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le serveur refuse ce nouveau mot de passe. {reason}'**
+  String passwordRejectedError(String reason);
 }
 
 class _AppLocalizationsDelegate

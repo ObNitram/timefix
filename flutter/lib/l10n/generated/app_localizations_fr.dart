@@ -827,4 +827,25 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get repeatSeries => 'Fait partie d\'une série';
+
+  @override
+  String get networkError => 'Serveur injoignable. Vérifiez votre connexion.';
+
+  @override
+  String insecureUrlError(String host) {
+    return '$host n\'est pas sur votre réseau local. Utilisez une adresse https:// pour protéger votre mot de passe.';
+  }
+
+  @override
+  String serverRedirectError(String url) {
+    return 'Ce serveur renvoie vers $url. Si vous faites confiance à cette adresse, saisissez-la directement.';
+  }
+
+  @override
+  String get wrongPasswordError => 'Le mot de passe actuel est incorrect.';
+
+  @override
+  String passwordRejectedError(String reason) {
+    return 'Le serveur refuse ce nouveau mot de passe. $reason';
+  }
 }

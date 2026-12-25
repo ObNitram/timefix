@@ -229,9 +229,14 @@ String describeError(BuildContext context, Object e) {
   return switch (e) {
     CalDavConflictException() => l10n.conflictError,
     CalDavAuthException() => l10n.caldavAuthError,
+    InsecureUrlException(:final host) => l10n.insecureUrlError(host),
+    CalDavRedirectException(:final target) => l10n.serverRedirectError('$target'),
+    WrongPasswordException() => l10n.wrongPasswordError,
+    PasswordRejectedException(:final reason) => l10n.passwordRejectedError(reason ?? '').trim(),
     GoogleAccountLimitException(:final connected) => l10n.googleAccountLimitError(connected),
     GoogleAccountMismatchException(:final actual, :final expected) =>
       l10n.googleAccountMismatchError(actual, expected),
+    _ when isNetworkError(e) => l10n.networkError,
     _ => l10n.errorMessage('$e'),
   };
 }

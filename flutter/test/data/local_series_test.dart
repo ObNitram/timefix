@@ -7,10 +7,10 @@ import 'package:timefix/data/ical/ical_service.dart';
 import 'package:timefix/data/sync/sync_service.dart';
 import 'package:timefix/domain/models.dart';
 import 'package:timefix/state/providers.dart';
-import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../fakes/fake_caldav_server.dart';
+import '../fakes/machine_time_zone.dart';
 import '../helpers.dart';
 
 void main() {
@@ -22,8 +22,7 @@ void main() {
 
   setUpAll(() {
     sqfliteFfiInit();
-    tzdata.initializeTimeZones();
-    tz.setLocalLocation(tz.UTC);
+    useMachineTimeZone();
   });
 
   setUp(() async {
@@ -248,9 +247,11 @@ void main() {
       expect(await agenda(), '2 Gym, 9 Swimming, 23 Gym, 30 Match');
       final series = (await on(2)).event;
       expect(series.calendarId, 'local:default');
-      expect((await repo.overridesOf('local:default', series.id)).single.title, 'Match');
+      expect({for (final o in await repo.overridesOf('local:default', series.id)) o.title},
+          {'Swimming', 'Match'});
+      expect(server.contents('work'), isEmpty);
       await events.delete(await on(2), scope: RecurrenceScope.all);
-      expect(await agenda(), '9 Swimming');
+      expect(await agenda(), '');
     });
 
     test('"this and following" takes the later modified occurrences along', () async {
@@ -268,7 +269,7 @@ void main() {
   });
 
   group('an event that starts to repeat', () {
-    tearDown(() => tz.setLocalLocation(tz.UTC));
+    tearDown(useMachineTimeZone);
 
     DateTime paris(DateTime d) => DateTime.fromMillisecondsSinceEpoch(
         tz.TZDateTime(tz.getLocation('Europe/Paris'), d.year, d.month, d.day, d.hour, d.minute)

@@ -824,4 +824,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get repeatSeries => 'Part of a series';
+
+  @override
+  String get networkError => 'Server unreachable. Check your connection.';
+
+  @override
+  String insecureUrlError(String host) {
+    return '$host is not on your local network. Use an https:// address to protect your password.';
+  }
+
+  @override
+  String serverRedirectError(String url) {
+    return 'This server redirects to $url. If you trust that address, enter it directly.';
+  }
+
+  @override
+  String get wrongPasswordError => 'The current password is wrong.';
+
+  @override
+  String passwordRejectedError(String reason) {
+    return 'The server refuses this new password. $reason';
+  }
 }

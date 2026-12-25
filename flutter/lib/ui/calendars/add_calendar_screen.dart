@@ -325,7 +325,9 @@ class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> {
     } on CalDavAuthException {
       setState(() => _error = l10n.caldavAuthError);
     } catch (e) {
-      setState(() => _error = l10n.caldavError('$e'));
+      if (!mounted) return;
+      final known = isNetworkError(e) || e is InsecureUrlException || e is CalDavRedirectException;
+      setState(() => _error = known ? describeError(context, e) : l10n.caldavError('$e'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

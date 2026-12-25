@@ -15,8 +15,8 @@ import 'package:timefix/data/sync/sync_service.dart';
 import 'package:timefix/domain/models.dart';
 import 'package:timefix/domain/reminders.dart';
 import 'package:timefix/state/providers.dart';
-import 'package:timezone/data/latest_all.dart' as tzdata;
 
+import '../fakes/machine_time_zone.dart';
 import '../helpers.dart';
 
 const _ics = 'BEGIN:VCALENDAR\r\nX-WR-CALNAME:Jours fériés\r\n'
@@ -32,7 +32,7 @@ void main() {
 
   setUpAll(() {
     sqfliteFfiInit();
-    tzdata.initializeTimeZones();
+    useMachineTimeZone();
   });
 
   setUp(() async {

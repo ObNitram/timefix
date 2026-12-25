@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/date_utils.dart';
@@ -190,34 +192,51 @@ class SyncState {
 }
 
 class SyncController extends Notifier<SyncState> {
+  /// Completes when the synchronisation in progress ends.
+  Completer<void>? _current;
+
   @override
   SyncState build() => const SyncState();
 
   Future<SyncReport?> syncAll({bool interactive = false}) async {
     if (state.running) return null;
-    state = SyncState(running: true, lastReport: state.lastReport);
+    _start();
     SyncReport? report;
     try {
       report = await ref.read(syncServiceProvider).syncAll(interactive: interactive);
     } finally {
-      if (ref.mounted) {
-        state = SyncState(running: false, lastReport: report);
-        ref.read(dataRevisionProvider.notifier).bump();
-      }
+      _finish(report);
     }
     return report;
   }
 
+  /// Synchronises one account, after the synchronisation in progress if any.
   Future<void> syncSource(CalendarSource source) async {
-    state = SyncState(running: true, lastReport: state.lastReport);
+    while (_current != null) {
+      await _current!.future;
+    }
+    if (!ref.mounted) return;
+    _start();
     try {
       await ref.read(syncServiceProvider).syncSource(source, interactive: true);
     } finally {
-      if (ref.mounted) {
-        state = SyncState(running: false, lastReport: state.lastReport);
-        ref.read(dataRevisionProvider.notifier).bump();
-      }
+      _finish(ref.mounted ? state.lastReport : null);
     }
+  }
+
+  void _start() {
+    _current = Completer();
+    state = SyncState(running: true, lastReport: state.lastReport);
+  }
+
+  void _finish(SyncReport? report) {
+    final done = _current!;
+    _current = null;
+    if (ref.mounted) {
+      state = SyncState(lastReport: report);
+      ref.read(dataRevisionProvider.notifier).bump();
+    }
+    done.complete();
   }
 }
 

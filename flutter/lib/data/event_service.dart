@@ -9,6 +9,7 @@ import 'google/google_calendar_service.dart';
 import 'google/google_event_writer.dart';
 import 'local_event_writer.dart';
 import 'recurrence_scope.dart';
+import 'series_parts.dart';
 import 'sync/sync_service.dart';
 
 export 'caldav/pending_changes.dart' show SaveOutcome;
@@ -24,7 +25,7 @@ class EventService {
     required this.sync,
   })  : _local = LocalEventWriter(repository),
         _google = GoogleEventWriter(repository: repository, google: google, sync: sync),
-        _caldav = CalDavEventWriter(repository: repository, sync: sync);
+        _caldav = CalDavEventWriter(sync.caldav);
 
   final CalendarRepository repository;
   final GoogleCalendarGateway google;
@@ -63,34 +64,41 @@ class EventService {
 
   /// Creates a new event.
   Future<SaveOutcome> create(CalendarEvent event) async {
-    return _create(startingOnRule(event.copyWith(timeZone: event.timeZone ?? deviceTimeZoneName)));
-  }
-
-  /// [overrides] are the modified occurrences of [event], for a series that
-  /// comes from another calendar.
-  Future<SaveOutcome> _create(CalendarEvent event, {List<CalendarEvent> overrides = const []}) async {
     final (cal, source) = await _calendarAndSource(event.calendarId);
     if (cal.readOnly) throw ReadOnlyCalendarException();
-    final e = event.copyWith(
-      timeZone: event.timeZone ?? deviceTimeZoneName,
-      reminders: Reminder.normalize(event.reminders),
-      updatedAt: DateTime.now(),
-    );
+    final zoned = event.copyWith(timeZone: event.timeZone ?? deviceTimeZoneName);
+    return _createAll([startingOnRule(zoned)], cal, source);
+  }
+
+  /// Creates [events]: a single event, or a series (first) and its modified
+  /// occurrences.
+  Future<SaveOutcome> _createAll(
+      List<CalendarEvent> events, CalendarInfo cal, CalendarSource source) async {
+    final now = DateTime.now();
+    final prepared = [
+      for (final e in events)
+        e.copyWith(
+          calendarId: cal.id,
+          timeZone: e.timeZone ?? deviceTimeZoneName,
+          reminders: Reminder.normalize(e.reminders),
+          updatedAt: now,
+        ),
+    ];
+    final [main, ...overrides] = prepared;
     switch (source.type) {
       case SourceType.local:
-        await _local.create(e, overrides: overrides);
+        await _local.create(main, overrides: overrides);
       case SourceType.google:
-        await _google.create(e, cal, source);
+        // Google numbers its occurrences itself: the modified ones are copied
+        // as events of their own, the series already leaves out their date.
+        await _google.create(main, cal, source);
+        for (final o in overrides) {
+          await _google.create(o.copyWith(clearRemote: true), cal, source);
+        }
       case SourceType.caldav:
-        await _caldav.create(e, cal, source);
+        return _caldav.create(prepared, cal);
       case SourceType.ical:
         throw ReadOnlyCalendarException();
-    }
-    // Servers get them as independent events: the series excludes their dates.
-    if (source.type != SourceType.local) {
-      for (final o in overrides) {
-        await _create(o.copyWith(id: newEventId(), calendarId: cal.id, clearRemote: true));
-      }
     }
     return SaveOutcome.saved;
   }
@@ -117,22 +125,8 @@ class EventService {
     edited = _withRepetition(
         edited.copyWith(reminders: Reminder.normalize(edited.reminders)), master);
 
-    // Moving to another calendar: create there, delete here.
     if (edited.calendarId != master.calendarId) {
-      final (newCal, newSource) = await _calendarAndSource(edited.calendarId);
-      if (newCal.readOnly) throw ReadOnlyCalendarException();
-      if (oldSource.type == SourceType.local && newSource.type == SourceType.local) {
-        await _local.update(original, edited, scope);
-        return SaveOutcome.saved;
-      }
-      // A Google instance is moved alone: never delete its whole series.
-      if (master.recurringRemoteId != null) scope = RecurrenceScope.thisEvent;
-      // Only the occurrences the scope covers are created there.
-      final moved = await _movedParts(original, edited, scope, oldSource);
-      await _create(moved.master.copyWith(id: newEventId(), clearRemote: true),
-          overrides: moved.overrides);
-      await delete(original, scope: scope);
-      return SaveOutcome.saved;
+      return _move(original, edited, scope, oldCal, oldSource);
     }
 
     switch (oldSource.type) {
@@ -142,8 +136,9 @@ class EventService {
       case SourceType.google:
         await _google.update(original, edited, scope, oldCal, oldSource, deviceScope: deviceScope);
       case SourceType.caldav:
-        await _caldav.update(original, edited, scope, oldCal, oldSource);
+        final outcome = await _caldav.update(original, edited, scope, oldCal);
         await _clearDeviceReminders(master);
+        return outcome;
       case SourceType.ical:
         throw ReadOnlyCalendarException();
     }
@@ -162,28 +157,61 @@ class EventService {
     return starts ? startingOnRule(edited) : edited;
   }
 
-  /// The occurrences of [original]'s event in [scope], once edited.
-  Future<SeriesParts> _movedParts(EventOccurrence original, CalendarEvent edited,
-      RecurrenceScope scope, CalendarSource source) async {
+  /// Moves the events that [scope] covers to the calendar of [edited].
+  Future<SaveOutcome> _move(EventOccurrence original, CalendarEvent edited, RecurrenceScope scope,
+      CalendarInfo oldCal, CalendarSource oldSource) async {
     final master = original.event;
-    if (!master.isRecurring || scope == RecurrenceScope.thisEvent) {
-      return (
-        master: master.isRecurring
-            ? edited.copyWith(clearRrule: true, exdates: const [], rdates: const [])
-            : edited,
-        overrides: const <CalendarEvent>[],
-      );
+    final (newCal, newSource) = await _calendarAndSource(edited.calendarId);
+    if (newCal.readOnly) throw ReadOnlyCalendarException();
+    if (oldSource.type == newSource.type) {
+      if (oldSource.type == SourceType.local) {
+        await _local.update(original, edited, scope);
+        return SaveOutcome.saved;
+      }
+      if (oldSource.type == SourceType.caldav) {
+        return _caldav.move(original, edited, scope, newCal);
+      }
     }
-    final seriesId = source.type == SourceType.local ? master.id : master.remoteId;
-    final overrides = seriesId == null
-        ? const <CalendarEvent>[]
-        : await repository.overridesOf(master.calendarId, seriesId);
-    return scope == RecurrenceScope.thisAndFollowing && original.start != master.start
-        ? splitSeries(
-                master: master, overrides: overrides, occurrenceStart: original.start, edited: edited)
-            .following
-        : editWholeSeries(
-            master: master, overrides: overrides, occurrenceStart: original.start, edited: edited);
+
+    // Create there, then delete here.
+    final part = oldSource.type == SourceType.caldav
+        ? await _caldav.partToCopy(original, edited, scope, verify: newSource.type == SourceType.google)
+        : editedPart(
+            target: master,
+            series: await repository.overridesOf(master.calendarId, master.id),
+            occurrenceStart: original.start,
+            edited: edited,
+            scope: scope,
+          );
+    final [main, ...overrides] = [for (final p in part) p.event];
+    final copy = main.copyWith(id: newEventId(), clearRemote: true);
+    final created = await _createAll([copy, ...overrides], newCal, newSource);
+    try {
+      // A Google instance is moved alone: never delete its whole series.
+      final deleted = await delete(original,
+          scope: master.recurringRemoteId != null ? RecurrenceScope.thisEvent : scope);
+      return created == SaveOutcome.saved ? deleted : created;
+    } catch (_) {
+      await _removeCopy(copy, newCal, newSource);
+      rethrow;
+    }
+  }
+
+  /// Removes what [_createAll] made from [main], when the original could not
+  /// be deleted. A copy on Google stays: a visible duplicate is better than a
+  /// second error.
+  Future<void> _removeCopy(CalendarEvent main, CalendarInfo cal, CalendarSource source) async {
+    switch (source.type) {
+      case SourceType.local:
+        for (final o in await repository.overridesOf(cal.id, main.id)) {
+          await repository.deleteEvent(o.id);
+        }
+        await repository.deleteEvent(main.id);
+      case SourceType.caldav:
+        await _caldav.cancelCreation(main, cal);
+      case SourceType.google || SourceType.ical:
+        break;
+    }
   }
 
   /// Local and CalDAV events keep all their reminders with them: a list left
@@ -201,7 +229,7 @@ class EventService {
       case SourceType.google:
         await _google.delete(occurrence, scope, cal, source);
       case SourceType.caldav:
-        await _caldav.delete(occurrence, scope, cal, source);
+        return _caldav.delete(occurrence, scope);
       case SourceType.ical:
         throw ReadOnlyCalendarException();
     }

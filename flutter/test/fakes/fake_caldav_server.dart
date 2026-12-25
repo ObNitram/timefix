@@ -15,17 +15,38 @@ class FakeCalendar {
 
   /// By resource path.
   final Map<String, ({String etag, String ics})> objects = {};
+
+  /// Revision of the last change of each resource, removed ones included.
+  final Map<String, int> changes = {};
+
+  /// Sync tokens of older revisions are refused.
+  int oldestRevision = 0;
 }
 
 /// In-memory CalDAV server enforcing `If-Match` / `If-None-Match`, so that the
 /// CalDAV code of the app is covered by tests that always run. [intercept]
 /// simulates failures.
 class FakeCalDavServer {
-  FakeCalDavServer({this.host = 'https://cal.test', this.user = 'bob', this.password = 'pw'});
+  FakeCalDavServer({
+    this.host = 'https://cal.test',
+    this.user = 'bob',
+    this.password = 'pw',
+    this.syncCollection = false,
+    this.accountApi = false,
+  });
 
   final String host;
   final String user;
   String password;
+
+  /// Supports the sync-collection report (RFC 6578).
+  final bool syncCollection;
+
+  /// Largest number of changes in one sync-collection answer.
+  int syncPage = 1000;
+
+  /// Has the account API of a TimeFix server (`/api/me`).
+  final bool accountApi;
 
   String get homePath => '/dav/calendars/$user/';
   String get homeUrl => '$host$homePath';
@@ -56,13 +77,15 @@ class FakeCalDavServer {
 
   void removeObject(String slug, String file) {
     final cal = calendars['$homePath$slug/']!;
-    cal.objects.remove('$homePath$slug/$file');
-    cal.revision++;
+    _remove(cal, '$homePath$slug/$file');
   }
 
   /// Raw contents of the resources of a calendar.
   List<String> contents(String slug) =>
       [for (final o in calendars['$homePath$slug/']!.objects.values) o.ics];
+
+  /// An error answer, for [intercept].
+  static http.Response refusal(int status) => http.Response('', status);
 
   CalDavClient client([String? username, String? pass]) => CalDavClient(
       username: username ?? user, password: pass ?? password, client: MockClient(handle));
@@ -70,8 +93,13 @@ class FakeCalDavServer {
   String _store(FakeCalendar cal, String path, String ics) {
     final etag = '"e${++_etags}"';
     cal.objects[path] = (etag: etag, ics: ics);
-    cal.revision++;
+    cal.changes[path] = ++cal.revision;
     return etag;
+  }
+
+  void _remove(FakeCalendar cal, String path) {
+    cal.objects.remove(path);
+    cal.changes[path] = ++cal.revision;
   }
 
   Future<http.Response> handle(http.Request request) async {
@@ -89,6 +117,7 @@ class FakeCalDavServer {
 
   http.Response _apply(http.Request r) {
     final path = Uri.decodeFull(r.url.path);
+    if (accountApi && path.startsWith('/api/me')) return _account(r, path);
     final collection = path.endsWith('/') ? path : path.substring(0, path.lastIndexOf('/') + 1);
     final cal = calendars[collection];
     switch (r.method) {
@@ -122,6 +151,7 @@ class FakeCalDavServer {
       case 'REPORT':
         if (cal == null) return http.Response('', 404);
         final doc = XmlDocument.parse(utf8.decode(r.bodyBytes)).rootElement;
+        if (doc.name.local == 'sync-collection') return _syncCollection(collection, cal, doc);
         final withData = doc.findAllElements('calendar-data', namespaceUri: '*').isNotEmpty;
         final hrefs = doc.name.local == 'calendar-multiget'
             ? [
@@ -156,8 +186,7 @@ class FakeCalDavServer {
         final old = cal?.objects[path];
         if (cal == null || old == null) return http.Response('', 404);
         if (_preconditionFails(r, old.etag)) return http.Response('', 412);
-        cal.objects.remove(path);
-        cal.revision++;
+        _remove(cal, path);
         return http.Response('', 204);
       case 'MKCALENDAR':
         if (cal != null) return http.Response('', 405);
@@ -185,6 +214,48 @@ class FakeCalDavServer {
     return http.Response('', 405);
   }
 
+  http.Response _syncCollection(String collection, FakeCalendar cal, XmlElement doc) {
+    if (!syncCollection) return http.Response('', 403);
+    final token = doc.findElements('sync-token', namespaceUri: '*').first.innerText;
+    final since = int.parse(token.split('/').last);
+    if (since < cal.oldestRevision) return http.Response('', 403);
+    final changed = cal.changes.entries.where((e) => e.value > since).toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+    final page = changed.take(syncPage).toList();
+    final complete = page.length == changed.length;
+    return _multistatus([
+      for (final MapEntry(key: path) in page)
+        if (cal.objects[path] case final o?)
+          '<d:response><d:href>$path</d:href>${_ok('<d:getetag>${_x(o.etag)}</d:getetag>')}</d:response>'
+        else
+          '<d:response><d:href>$path</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>',
+      if (!complete)
+        '<d:response><d:href>$collection</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status></d:response>',
+      '<d:sync-token>${_token(complete ? cal.revision : page.last.value)}</d:sync-token>',
+    ]);
+  }
+
+  String _token(int revision) => '$host/ns/sync/$revision';
+
+  http.Response _account(http.Request r, String path) {
+    const json = {'content-type': 'application/json; charset=utf-8'};
+    if (r.method == 'GET' && path == '/api/me') {
+      return http.Response(jsonEncode({'username': user, 'isAdmin': false}), 200, headers: json);
+    }
+    if (r.method == 'PUT' && path == '/api/me/password') {
+      final body = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+      if (body['currentPassword'] != password) return http.Response('', 403);
+      final next = body['newPassword'] as String;
+      if (next.length < 8) {
+        return http.Response(jsonEncode({'title': 'Bad Request', 'detail': 'At least 8 characters'}), 400,
+            headers: json);
+      }
+      password = next;
+      return http.Response('', 204);
+    }
+    return http.Response('', 404);
+  }
+
   static bool _preconditionFails(http.Request r, String? etag) {
     final match = r.headers['If-Match'], none = r.headers['If-None-Match'];
     if (none == '*' && etag != null) return true;
@@ -196,6 +267,7 @@ class FakeCalDavServer {
 <d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>${_x(cal.name)}</d:displayname>
 <cs:getctag>c${cal.revision}</cs:getctag>${cal.color == null ? '' : '<i:calendar-color>${cal.color}</i:calendar-color>'}
 <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
+${syncCollection ? '<d:sync-token>${_token(cal.revision)}</d:sync-token><d:supported-report-set><d:supported-report><d:report><d:sync-collection/></d:report></d:supported-report></d:supported-report-set>' : ''}
 <d:current-user-privilege-set><d:privilege>${cal.readOnly ? '<d:read/>' : '<d:all/>'}</d:privilege></d:current-user-privilege-set>''')}</d:response>';
 
   static String _ok(String props) =>

@@ -569,7 +569,7 @@ SUMMARY:Garde''');
         edited: s.copyWith(start: cut, end: paris(11, 23, 10), title: 'Comité (suite)'),
       );
       final old = patch(thunderbirdIcs, [split.ended.master, ...split.ended.overrides]);
-      expect(old, contains('RRULE:FREQ=WEEKLY;UNTIL=20261123T075959Z'));
+      expect(old, contains('RRULE:FREQ=WEEKLY;UNTIL=20261122T225959Z'), reason: 'the day before, in Paris');
       expect(old, isNot(contains('STATUS:CANCELLED')), reason: 'after the end');
       expect(old, isNot(contains('EXDATE;TZID=Europe/Paris:20261130T090000')));
       expect(old, contains('RECURRENCE-ID;TZID=Europe/Paris:20261109T090000'));

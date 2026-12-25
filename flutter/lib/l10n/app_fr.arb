@@ -282,11 +282,22 @@
   "caldavAuthError": "Identifiant ou mot de passe incorrect",
   "googleAccountLimitError": "Un seul compte Google à la fois : retirez d'abord {email}.",
   "@googleAccountLimitError": {
-    "placeholders": {"email": {"type": "String"}}
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
   },
   "googleAccountMismatchError": "Google est connecté avec {actual} au lieu de {expected}. Reconnectez {expected} ou retirez ce compte.",
   "@googleAccountMismatchError": {
-    "placeholders": {"actual": {"type": "String"}, "expected": {"type": "String"}}
+    "placeholders": {
+      "actual": {
+        "type": "String"
+      },
+      "expected": {
+        "type": "String"
+      }
+    }
   },
   "newCalendar": "Nouveau calendrier",
   "changePassword": "Modifier le mot de passe",
@@ -458,5 +469,31 @@
   "notificationPermissionHint": "Autorisez les notifications pour recevoir vos rappels.",
   "fullScreenPermissionHint": "Les rappels plein écran et les alarmes ont besoin d'une autorisation pour s'afficher sur l'écran verrouillé.",
   "remindersSentinel": "Ouvrez TimeFix pour programmer vos prochains rappels.",
-  "repeatSeries": "Fait partie d'une série"
+  "repeatSeries": "Fait partie d'une série",
+  "networkError": "Serveur injoignable. Vérifiez votre connexion.",
+  "insecureUrlError": "{host} n'est pas sur votre réseau local. Utilisez une adresse https:// pour protéger votre mot de passe.",
+  "@insecureUrlError": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
+  "serverRedirectError": "Ce serveur renvoie vers {url}. Si vous faites confiance à cette adresse, saisissez-la directement.",
+  "@serverRedirectError": {
+    "placeholders": {
+      "url": {
+        "type": "String"
+      }
+    }
+  },
+  "wrongPasswordError": "Le mot de passe actuel est incorrect.",
+  "passwordRejectedError": "Le serveur refuse ce nouveau mot de passe. {reason}",
+  "@passwordRejectedError": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  }
 }

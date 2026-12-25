@@ -2,6 +2,7 @@
 // server. Skipped unless TIMEFIX_CALDAV_URL is set, e.g.:
 //   TIMEFIX_CALDAV_URL=http://127.0.0.1:5080 TIMEFIX_CALDAV_ADMIN=admin:password \
 //     flutter test test/integration/caldav_server_test.dart
+// With TIMEFIX_REQUIRE_SERVER=1 (CI) a missing server is a failure instead.
 import 'dart:convert';
 import 'dart:io';
 
@@ -31,10 +32,29 @@ final _admin = Platform.environment['TIMEFIX_CALDAV_ADMIN'] ?? 'admin:admin-dev-
 DateTime paris(int y, int m, int d, [int h = 0]) => DateTime.fromMillisecondsSinceEpoch(
     tz.TZDateTime(tz.getLocation('Europe/Paris'), y, m, d, h).millisecondsSinceEpoch);
 
+/// The real network, unless [error] returns one.
+class _Network extends http.BaseClient {
+  _Network(this.error);
+
+  final Object? Function() error;
+  final _inner = http.Client();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async =>
+      error() == null ? _inner.send(request) : throw error()!;
+
+  @override
+  void close() => _inner.close();
+}
+
 int parisDay(DateTime d) => tz.TZDateTime.from(d, tz.getLocation('Europe/Paris')).day;
 
 void main() {
   final skip = _serverUrl == null ? 'TIMEFIX_CALDAV_URL not set' : null;
+  if (skip != null && Platform.environment['TIMEFIX_REQUIRE_SERVER'] == '1') {
+    test('a server is available', () => fail(skip));
+    return;
+  }
 
   late SqliteCalendarRepository repo;
   late SyncService sync;
@@ -48,8 +68,12 @@ void main() {
     tz.setLocalLocation(tz.getLocation('Europe/Paris'));
   });
 
+  /// Thrown by every request while set.
+  Object? networkError;
+
   setUp(() async {
     if (skip != null) return;
+    networkError = null;
     // A fresh account per test, created through the admin API.
     username = 'it${DateTime.now().microsecondsSinceEpoch}';
     final r = await http.post(Uri.parse('$_serverUrl/api/admin/users'),
@@ -66,6 +90,8 @@ void main() {
       ical: IcalService(),
       google: FakeGoogleGateway(),
       credentials: InMemoryCredentialStore(),
+      caldavClientFactory: (user, password) => CalDavClient(
+          username: user, password: password, client: _Network(() => networkError)),
     );
     events = EventService(repository: repo, google: FakeGoogleGateway(), sync: sync);
   });
@@ -89,7 +115,7 @@ void main() {
   Future<List<CalDavObject>> serverObjects(CalendarInfo cal) =>
       server().fetchEvents(Uri.parse(cal.remoteId!));
 
-  final november = DateRange(DateTime(2026, 11, 1), DateTime(2026, 12, 1));
+  late final november = DateRange(paris(2026, 11, 1), paris(2026, 12, 1));
 
   test('wrong password is reported and nothing is saved', () async {
     await expectLater(
@@ -376,5 +402,107 @@ void main() {
       allDay: true,
     ));
     expect((await serverObjects(work)).single.data, contains('DTSTART;VALUE=DATE:20261120'));
+  }, skip: skip);
+
+  test('renamed, recolored and deleted from the app (PROPPATCH, DELETE)', () async {
+    final cal = await connect();
+    await sync.createCalDavCalendar((await repo.getSources()).single, 'Travail', const Color(0xFF33B679));
+    await sync.updateCalendar(cal, name: 'Maison & jardin', color: const Color(0xFFD50000));
+    final home = Uri.parse((await repo.getSources()).single.url!);
+    var remote = (await server().listCalendars(home)).firstWhere((c) => c.url.toString() == cal.remoteId);
+    expect((remote.displayName, remote.color), ('Maison & jardin', const Color(0xFFD50000)));
+
+    // Changed by another client: the app follows.
+    await server().recolorCalendar(remote.url, const Color(0xFF8E24AA));
+    await server().renameCalendar(remote.url, 'Maison');
+    expect((await sync.syncAll()).errors, isEmpty);
+    final local = (await repo.getCalendar(cal.id))!;
+    expect((local.name, local.color), ('Maison', const Color(0xFF8E24AA)));
+
+    await sync.deleteCalendar(local);
+    expect((await server().listCalendars(home)).map((c) => c.displayName), ['Travail']);
+    expect((await repo.getCalendars()).map((c) => c.name), ['Travail']);
+  }, skip: skip);
+
+  test('password changed from the app', () async {
+    await connect();
+    final source = (await repo.getSources()).single;
+    expect(await sync.supportsPasswordChange(source), isTrue);
+    await expectLater(sync.changeServerPassword(source, current: 'wrong', next: 'another-password'),
+        throwsA(isA<WrongPasswordException>()));
+    await expectLater(sync.changeServerPassword(source, current: password, next: 'x'),
+        throwsA(isA<PasswordRejectedException>().having((e) => e.reason, 'reason', isNotEmpty)));
+    await sync.changeServerPassword(source, current: password, next: 'another-password');
+    expect((await sync.syncAll()).errors, isEmpty);
+    await expectLater(server().listCalendars(Uri.parse(source.url!)), throwsA(isA<CalDavAuthException>()));
+  }, skip: skip);
+
+  test('a series moved to another calendar keeps its modified occurrences', () async {
+    final cal = await connect();
+    await sync.createCalDavCalendar((await repo.getSources()).single, 'Travail', const Color(0xFF33B679));
+    final work = (await repo.getCalendars()).firstWhere((c) => c.name == 'Travail');
+    await events.create(CalendarEvent(
+      id: events.newEventId(),
+      calendarId: cal.id,
+      title: 'Piano',
+      start: paris(2026, 11, 2, 9),
+      end: paris(2026, 11, 2, 10),
+      rrule: 'FREQ=WEEKLY;COUNT=5',
+    ));
+    for (final (day, moved) in [(9, 10), (23, 24)]) {
+      final occ = (await occurrences(november)).firstWhere((o) => parisDay(o.start) == day);
+      await events.update(
+          original: occ,
+          edited: occ.event.copyWith(
+              title: 'Concert', start: paris(2026, 11, moved, 20), end: paris(2026, 11, moved, 21)),
+          scope: RecurrenceScope.thisEvent);
+    }
+    final third = (await occurrences(november)).firstWhere((o) => parisDay(o.start) == 16);
+    await events.update(
+        original: third,
+        edited: third.event.copyWith(calendarId: work.id, start: third.start, end: third.end),
+        scope: RecurrenceScope.thisAndFollowing);
+    await repo.replaceEvents(cal.id, const []);
+    await sync.syncCalDavCalendar(cal);
+    await sync.syncCalDavCalendar(work);
+    expect((await occurrences(november)).map((o) => (parisDay(o.start), o.title, o.event.calendarId)), [
+      (2, 'Piano', cal.id),
+      (10, 'Concert', cal.id),
+      (16, 'Piano', work.id),
+      (24, 'Concert', work.id),
+      (30, 'Piano', work.id),
+    ]);
+  }, skip: skip);
+
+  test('changes made offline are sent later; a conflict is left to the user', () async {
+    final cal = await connect();
+    CalendarEvent event(String title, int day) => CalendarEvent(
+        id: events.newEventId(),
+        calendarId: cal.id,
+        title: title,
+        start: paris(2026, 11, day, 9),
+        end: paris(2026, 11, day, 10));
+    await events.create(event('Dentiste', 10));
+    final synced = (await serverObjects(cal)).single;
+
+    networkError = const SocketException('Network is unreachable');
+    expect(await events.create(event('Courses', 12)), SaveOutcome.savedOffline);
+    final occ = (await occurrences(november)).first;
+    expect(await events.update(original: occ, edited: occ.event.copyWith(title: 'Docteur')),
+        SaveOutcome.savedOffline);
+    expect((await sync.syncAll()).hasErrors, isTrue);
+    expect((await sync.pendingChanges()).waiting, 2);
+
+    // Changed elsewhere in the meantime.
+    await server().put(synced.url, synced.data.replaceAll('Dentiste', 'Orthodontiste'), ifMatch: synced.etag);
+    networkError = null;
+    expect((await sync.syncAll()).errors, isEmpty);
+    expect((await serverObjects(cal)).map((o) => o.data).join(),
+        allOf(contains('SUMMARY:Courses'), contains('SUMMARY:Orthodontiste')));
+    final conflict = (await sync.pendingChanges()).conflicts.single;
+    expect(conflict.title, 'Docteur');
+    await sync.resolveConflict(conflict, keepMine: true);
+    expect((await serverObjects(cal)).map((o) => o.data).join(), contains('SUMMARY:Docteur'));
+    expect((await sync.pendingChanges()).isEmpty, isTrue);
   }, skip: skip);
 }

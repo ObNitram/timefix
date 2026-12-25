@@ -55,7 +55,8 @@ void main() {
       gEvent('S_1', 11, series: 'S'),
       gEvent('S_2', 12, series: 'S'),
     ];
-    sync = SyncService(repository: repo, ical: IcalService(), google: google);
+    sync = SyncService(
+        repository: repo, ical: IcalService(), google: google, now: () => DateTime(2026, 11, 10));
     events = EventService(repository: repo, google: google, sync: sync);
     await sync.ensureLocalCalendar('Mon calendrier');
     await sync.addGoogleAccount();

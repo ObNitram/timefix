@@ -43,6 +43,7 @@ final syncServiceProvider = Provider<SyncService>((ref) => SyncService(
       google: ref.watch(googleGatewayProvider),
       credentials: ref.watch(credentialStoreProvider),
       caldavClientFactory: ref.watch(calDavClientFactoryProvider),
+      now: ref.watch(clockProvider),
     ));
 
 final eventServiceProvider = Provider<EventService>((ref) => EventService(

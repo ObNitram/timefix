@@ -1363,6 +1363,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Ouvrez TimeFix pour programmer vos prochains rappels.'**
   String get remindersSentinel;
+
+  /// No description provided for @repeatSeries.
+  ///
+  /// In fr, this message translates to:
+  /// **'Fait partie d\'une série'**
+  String get repeatSeries;
 }
 
 class _AppLocalizationsDelegate

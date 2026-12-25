@@ -46,6 +46,11 @@ abstract class GoogleCalendarGateway {
   Future<List<gcal.Event>> listEvents(
       String calendarId, DateTime timeMin, DateTime timeMax,
       {bool interactive = false});
+
+  /// One event by its id: a series with its rule, or an event out of the
+  /// downloaded period. Fails with a [gcal.DetailedApiRequestError] (404 or
+  /// 410) when there is none.
+  Future<gcal.Event> getEvent(String calendarId, String eventId, {bool interactive = false});
   Future<gcal.Event> insertEvent(String calendarId, gcal.Event event);
   Future<gcal.Event> patchEvent(String calendarId, String eventId, gcal.Event event);
   Future<void> deleteEvent(String calendarId, String eventId);
@@ -161,6 +166,10 @@ class GoogleCalendarService implements GoogleCalendarGateway {
         } while (token != null);
         return result;
       });
+
+  @override
+  Future<gcal.Event> getEvent(String calendarId, String eventId, {bool interactive = false}) =>
+      _withRetry(interactive, (api) => api.events.get(calendarId, eventId));
 
   @override
   Future<gcal.Event> insertEvent(String calendarId, gcal.Event event) =>

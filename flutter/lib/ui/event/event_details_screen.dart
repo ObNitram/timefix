@@ -130,16 +130,9 @@ class EventDetailsScreen extends ConsumerWidget {
     final l10n = context.l10n;
     final event = occurrence.event;
     RecurrenceScope scope = RecurrenceScope.all;
-    if (event.isRecurring) {
+    if (event.isRecurring || event.recurringRemoteId != null) {
       final s = await askRecurrenceScope(context,
           title: l10n.deleteRecurringTitle, confirmLabel: l10n.delete);
-      if (s == null) return;
-      scope = s;
-    } else if (event.recurringRemoteId != null) {
-      final s = await askRecurrenceScope(context,
-          title: l10n.deleteRecurringTitle,
-          confirmLabel: l10n.delete,
-          options: const [RecurrenceScope.thisEvent, RecurrenceScope.all]);
       if (s == null) return;
       scope = s;
     } else {

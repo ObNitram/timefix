@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:googleapis/calendar/v3.dart' as gcal;
 
+import '../../core/date_utils.dart';
 import '../../domain/models.dart';
 import '../../domain/reminders.dart';
+import '../../domain/series_edit.dart';
 import '../calendar_repository.dart';
 import '../recurrence_scope.dart';
 import '../sync/sync_service.dart';
@@ -58,61 +61,194 @@ class GoogleEventWriter {
     if (e.isRecurring) {
       await sync.syncGoogleCalendar(cal, interactive: true);
     } else {
-      final mapped = GoogleMapper.fromGoogle(created, cal.id);
+      final mapped = _mapped(created, cal);
       if (mapped != null) await repository.upsertEvent(mapped);
     }
   }
 
+  /// The series of the Google instance [event], with its rule. Instances are
+  /// stored without it. Null when Google no longer has the series.
+  Future<CalendarEvent?> seriesOf(CalendarEvent event, CalendarInfo cal, CalendarSource source) async {
+    final id = event.recurringRemoteId;
+    if (id == null) return null;
+    await sync.verifyGoogleAccount(source);
+    return _mapped(await google.getEvent(cal.remoteId!, id), cal);
+  }
+
+  CalendarEvent? _mapped(gcal.Event event, CalendarInfo cal) => GoogleMapper.fromGoogle(event, cal.id,
+      calendarDefaults: sync.googleDefaults(cal.id) ?? const []);
+
   /// [deviceScope]: see `EventService.update`.
   Future<void> update(EventOccurrence original, CalendarEvent edited, RecurrenceScope scope,
       CalendarInfo cal, CalendarSource source, {RecurrenceScope? deviceScope}) async {
-    final master = original.event;
-    // Google instances are stored individually: edit this one only.
-    // Reminders are sent only when their Google part changed, so that
-    // e-mail reminders and `useDefault` are left alone otherwise.
+    final stored = original.event;
     await sync.verifyGoogleAccount(source);
-    await google.patchEvent(
-        cal.remoteId!,
-        master.remoteId!,
-        GoogleMapper.toGoogle(
-          edited,
-          includeRecurrence: !master.isPartOfSeries,
-          includeReminders: !GoogleMapper.sameGoogleReminders(edited.reminders, master.reminders),
-          calendarDefaults: sync.googleDefaults(cal.id),
-        ));
-    final local = splitReminders(edited.reminders).local;
-    if (master.recurringRemoteId != null) {
-      // Written only when changed: an occurrence's own entry would hide
-      // later changes made for the whole series.
-      final stored = await repository.localReminders(deviceReminderKeys(master).toSet());
-      final current = Reminder.normalize(deviceReminders(master, stored));
-      if (deviceScope != null || !listEquals(current, local)) {
-        await setDeviceReminders(master, local, wholeSeries: deviceScope == RecurrenceScope.all);
-      }
-    } else if (edited.isRecurring && !master.isPartOfSeries) {
-      // A single event becomes a series: instances use the series key.
-      await repository.setLocalReminders(master.id, const []);
-      await repository.setLocalReminders('${cal.id}|series|${master.remoteId}', local);
+    String? newKey;
+    if (stored.recurringRemoteId == null || scope == RecurrenceScope.thisEvent) {
+      await _updateOne(stored, edited, cal);
     } else {
-      await repository.setLocalReminders(localReminderKey(master), local);
+      newKey = await _updateSeries(original, edited, scope, cal);
+    }
+
+    final local = splitReminders(edited.reminders).local;
+    if (stored.recurringRemoteId != null) {
+      final reminders = await repository.localReminders(deviceReminderKeys(stored).toSet());
+      final current = Reminder.normalize(deviceReminders(stored, reminders));
+      final changed = !listEquals(current, local);
+      if (newKey != null) {
+        await repository.setLocalReminders(
+            newKey, changed ? local : reminders[localReminderKey(stored)] ?? const []);
+      } else if (deviceScope != null || changed) {
+        // Written only when changed: an occurrence's own entry would hide
+        // later changes made for the whole series.
+        await setDeviceReminders(stored, local,
+            wholeSeries: (deviceScope ?? scope) != RecurrenceScope.thisEvent);
+      }
+    } else if (edited.isRecurring && !stored.isPartOfSeries) {
+      // A single event becomes a series: instances use the series key.
+      await repository.setLocalReminders(stored.id, const []);
+      await repository.setLocalReminders('${cal.id}|series|${stored.remoteId}', local);
+    } else {
+      await repository.setLocalReminders(localReminderKey(stored), local);
     }
     await sync.syncGoogleCalendar(cal, interactive: true);
   }
 
+  /// Edits a single event, or one instance of a series alone.
+  Future<void> _updateOne(CalendarEvent stored, CalendarEvent edited, CalendarInfo cal) async {
+    final patch = GoogleMapper.patch(
+        stored,
+        // The rule belongs to the series.
+        stored.recurringRemoteId == null ? edited : edited.copyWith(clearRrule: true),
+        calendarDefaults: sync.googleDefaults(cal.id));
+    if (patch.isEmpty) return;
+    final saved = _mapped(await google.patchEvent(cal.remoteId!, stored.remoteId!, patch), cal);
+    if (saved == null || saved.isRecurring) {
+      // Its instances are downloaded instead.
+      await repository.deleteEvent(stored.id);
+    } else {
+      // Kept even when it is out of the downloaded period.
+      await repository.upsertEvent(saved);
+    }
+  }
+
+  /// Applies the change made to one instance to its whole series, or to the
+  /// instances from this one on, which then form a new series. Returns the key
+  /// of the device reminders when it is not the one of the series any more.
+  Future<String?> _updateSeries(EventOccurrence original, CalendarEvent edited, RecurrenceScope scope,
+      CalendarInfo cal) async {
+    final stored = original.event;
+    final calendarId = cal.remoteId!, seriesId = stored.recurringRemoteId!;
+    final master = await google.getEvent(calendarId, seriesId, interactive: true);
+    final series = _mapped(master, cal);
+    if (series == null) throw StateError('Unknown series $seriesId');
+    final slot = stored.recurrenceId ?? original.start;
+    final wanted = _editedSeries(series, slot, original, edited);
+    final defaults = sync.googleDefaults(cal.id);
+    final recurrence = master.recurrence ?? const <String>[];
+
+    if (scope == RecurrenceScope.all || !slot.isAfter(series.start)) {
+      final changed = wholeSeries(series, slot, wanted);
+      final patch = GoogleMapper.patch(series, changed,
+          calendarDefaults: defaults, recurrence: recurrence);
+      if (!patch.isEmpty) await google.patchEvent(calendarId, seriesId, patch);
+      return changed.isRecurring ? null : changed.id;
+    }
+
+    final split =
+        splitSeries(master: series, overrides: const [], occurrenceStart: slot, edited: wanted);
+    final following = split.following.master;
+    // The new series comes first: when the connection is lost in between,
+    // nothing is missing. It is a copy: guests, attachments and the like are
+    // kept.
+    final created = await google.insertEvent(
+        calendarId,
+        GoogleMapper.copyWithChanges(
+            master,
+            GoogleMapper.patch(series, following,
+                calendarDefaults: defaults, recurrence: recurrence)));
+    try {
+      await google.patchEvent(calendarId, seriesId,
+          GoogleMapper.patch(series, split.ended.master, recurrence: recurrence));
+    } catch (_) {
+      await google.deleteEvent(calendarId, created.id!);
+      rethrow;
+    }
+    return following.isRecurring
+        ? '${cal.id}|series|${created.id}'
+        : GoogleMapper.eventId(cal.id, created.id!);
+  }
+
+  /// [series] seen from its occurrence at [slot], with the changes the user
+  /// made to an instance. An instance modified before keeps for itself what
+  /// makes it different.
+  static CalendarEvent _editedSeries(
+      CalendarEvent series, DateTime slot, EventOccurrence original, CalendarEvent edited) {
+    final stored = original.event;
+    final typeChanged = edited.allDay != stored.allDay;
+    final allDay = typeChanged ? edited.allDay : series.allDay;
+    final start = typeChanged
+        ? addDays(edited.start, daysBetween(original.start, slot))
+        : shiftLikeMove(slot, original.start, edited.start, allDay: allDay, timeZone: series.timeZone);
+    // Length of the edited occurrence when it was changed, of the series
+    // otherwise.
+    final sameLength = edited.end.difference(edited.start) == original.end.difference(original.start);
+    final source = typeChanged || !sameLength ? edited : series;
+    final end = allDay
+        ? addDays(start, daysBetween(source.start, source.end))
+        : start.add(source.end.difference(source.start));
+    final rule = edited.rrule;
+    final colorChanged = edited.color != stored.color;
+    return series.copyWith(
+      title: edited.title != stored.title ? edited.title : null,
+      description: (edited.description ?? '') != (stored.description ?? '') ? edited.description ?? '' : null,
+      location: (edited.location ?? '') != (stored.location ?? '') ? edited.location ?? '' : null,
+      color: colorChanged ? edited.color : null,
+      clearColor: colorChanged && edited.color == null,
+      reminders: GoogleMapper.sameGoogleReminders(edited.reminders, stored.reminders)
+          ? null
+          : GoogleMapper.googlePart(edited.reminders),
+      allDay: allDay,
+      start: start,
+      end: end,
+      timeZone: series.timeZone ?? edited.timeZone,
+      rrule: rule == null || rule.isEmpty ? null : rule,
+      clearRrule: rule != null && rule.isEmpty,
+    );
+  }
+
   Future<void> delete(EventOccurrence occurrence, RecurrenceScope scope, CalendarInfo cal,
       CalendarSource source) async {
-    final master = occurrence.event;
-    final id = scope == RecurrenceScope.all && master.recurringRemoteId != null
-        ? master.recurringRemoteId!
-        : master.remoteId!;
+    final stored = occurrence.event;
+    final calendarId = cal.remoteId!, seriesId = stored.recurringRemoteId;
     await sync.verifyGoogleAccount(source);
-    await google.deleteEvent(cal.remoteId!, id);
-    if (id == master.remoteId) {
-      await repository.deleteEvent(master.id);
-      await repository.setLocalReminders(master.id, const []);
-    } else {
-      await repository.setLocalReminders(localReminderKey(master), const []);
-      await sync.syncGoogleCalendar(cal, interactive: true);
+    if (seriesId == null || scope == RecurrenceScope.thisEvent) {
+      await google.deleteEvent(calendarId, stored.remoteId!);
+      await repository.deleteEvent(stored.id);
+      await repository.setLocalReminders(stored.id, const []);
+      return;
     }
+
+    if (scope == RecurrenceScope.thisAndFollowing) {
+      final series = await google.getEvent(calendarId, seriesId, interactive: true);
+      final mapped = _mapped(series, cal);
+      final slot = stored.recurrenceId ?? occurrence.start;
+      if (mapped != null && slot.isAfter(mapped.start)) {
+        final ended =
+            endSeriesBefore(master: mapped, overrides: const [], occurrenceStart: slot).master;
+        await google.patchEvent(calendarId, seriesId,
+            GoogleMapper.patch(mapped, ended, recurrence: series.recurrence ?? const []));
+        await sync.syncGoogleCalendar(cal, interactive: true);
+        return;
+      }
+    }
+    await google.deleteEvent(calendarId, seriesId);
+    // Those out of the downloaded period too.
+    final instances = await repository.seriesMemberIds(cal.id, recurringRemoteId: seriesId);
+    await repository.applyEventChanges(deleteIds: instances);
+    for (final key in [localReminderKey(stored), ...instances]) {
+      await repository.setLocalReminders(key, const []);
+    }
+    await sync.syncGoogleCalendar(cal, interactive: true);
   }
 }

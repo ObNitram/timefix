@@ -1,8 +1,10 @@
 import 'dart:ui' show Color;
 
+import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:uuid/uuid.dart';
 
 import '../../core/colors.dart';
+import '../../core/date_utils.dart';
 import '../../core/time_zone.dart';
 import '../../domain/models.dart';
 import '../../domain/reminders.dart';
@@ -42,6 +44,7 @@ class SyncService {
     CalDavClientFactory? caldavClientFactory,
     this.googlePastWindow = const Duration(days: 180),
     this.googleFutureWindow = const Duration(days: 730),
+    this.now = DateTime.now,
   })  : credentials = credentials ?? InMemoryCredentialStore(),
         caldavClientFactory = caldavClientFactory ?? _defaultCalDavClient;
 
@@ -60,6 +63,9 @@ class SyncService {
   /// Google events are fetched in `[now - past, now + future]`.
   final Duration googlePastWindow;
   final Duration googleFutureWindow;
+
+  /// The current time.
+  final DateTime Function() now;
 
   // ---------------------------------------------------------------------------
   // Creating sources
@@ -388,13 +394,16 @@ class SyncService {
       seen.add(remoteId);
       final old = existing[remoteId];
       final readOnly = !(entry.accessRole == 'owner' || entry.accessRole == 'writer');
+      final remoteColor = entry.backgroundColor == null ? null : parseHexColor(entry.backgroundColor);
+      // A color chosen on this device is kept until it changes on Google.
+      final recolored = old?.remoteColor != null && remoteColor != old?.remoteColor;
       final cal = CalendarInfo(
         id: old?.id ?? '${source.id}:$remoteId',
         sourceId: source.id,
         remoteId: remoteId,
         name: entry.summaryOverride ?? entry.summary ?? remoteId,
-        // Keep the user's local choices for color and visibility.
-        color: old?.color ?? parseHexColor(entry.backgroundColor),
+        color: (recolored ? remoteColor : old?.color) ?? remoteColor ?? googleBlue,
+        remoteColor: remoteColor,
         visible: old?.visible ?? (entry.selected ?? true),
         readOnly: readOnly,
         sortOrder: old?.sortOrder ?? (entry.primary == true ? 99 : order++),
@@ -410,7 +419,10 @@ class SyncService {
         source.copyWith(lastSyncedAt: DateTime.now(), clearError: true));
   }
 
-  /// Re-downloads the events of one Google calendar.
+  /// Re-downloads the events of one Google calendar, from [googlePastWindow]
+  /// before now to [googleFutureWindow] after. The events stored for other
+  /// dates are kept: those that slid out of this period, and those created
+  /// there with TimeFix.
   Future<void> syncGoogleCalendar(CalendarInfo cal, {bool interactive = false}) async {
     if (!_googleDefaults.containsKey(cal.id)) {
       // Needed to resolve events using the calendar's default reminders.
@@ -421,19 +433,39 @@ class SyncService {
       }
     }
     final defaults = _googleDefaults[cal.id] ?? const <Reminder>[];
-    final now = DateTime.now();
     final source = await repository.getSource(cal.sourceId);
     if (source != null) await verifyGoogleAccount(source);
-    final events = await google.listEvents(
-      cal.remoteId!,
-      now.subtract(googlePastWindow),
-      now.add(googleFutureWindow),
-      interactive: interactive,
-    );
+    final period = DateRange(now().subtract(googlePastWindow), now().add(googleFutureWindow));
+    final events =
+        await google.listEvents(cal.remoteId!, period.start, period.end, interactive: interactive);
     if (source != null) await verifyGoogleAccount(source);
     final mapped = [
       for (final e in events) ?GoogleMapper.fromGoogle(e, cal.id, calendarDefaults: defaults),
     ];
-    await repository.replaceEvents(cal.id, mapped);
+    await repository.replaceEvents(cal.id, mapped, within: period);
+    await _refreshLaterGoogleEvents(cal, period.end, interactive: interactive);
+  }
+
+  /// Checks the events stored for a date after [end], one by one: there are
+  /// few of them, and none is downloaded with the others.
+  Future<void> _refreshLaterGoogleEvents(CalendarInfo cal, DateTime end,
+      {required bool interactive}) async {
+    final later = (await repository.eventsForRange(DateRange(end, DateTime(9999)), {cal.id}))
+        .where((e) => e.remoteId != null && !e.start.isBefore(end));
+    for (final e in later.take(20)) {
+      CalendarEvent? current;
+      try {
+        current = GoogleMapper.fromGoogle(
+            await google.getEvent(cal.remoteId!, e.remoteId!, interactive: interactive), cal.id,
+            calendarDefaults: _googleDefaults[cal.id] ?? const []);
+      } on gcal.DetailedApiRequestError catch (error) {
+        if (error.status != 404 && error.status != 410) rethrow;
+      }
+      if (current == null || current.isRecurring) {
+        await repository.deleteEvent(e.id);
+      } else {
+        await repository.upsertEvent(current);
+      }
+    }
   }
 }

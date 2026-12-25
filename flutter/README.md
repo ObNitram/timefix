@@ -54,11 +54,16 @@ Principes :
 
 * **Une source** (local, iCal, compte Google) contient **des calendriers**, qui
   contiennent **des événements**. Les événements récurrents sont stockés une
-  seule fois (règle RRULE + exceptions EXDATE) et développés à l'affichage.
+  seule fois (règle RRULE, dates ajoutées RDATE et supprimées EXDATE) et
+  développés à l'affichage. Une occurrence modifiée est un événement à part,
+  relié à sa série.
 * Les récurrences sont calculées **dans le fuseau horaire de l'événement**
   (une réunion hebdomadaire à 9 h reste à 9 h après le changement d'heure).
 * Les événements Google sont récupérés « dépliés » (`singleEvents=true`) sur
-  une fenêtre de 6 mois dans le passé à 2 ans dans le futur.
+  une fenêtre de 6 mois dans le passé à 2 ans dans le futur. Ceux qui sont
+  déjà sur l'appareil pour d'autres dates y restent. « Tous les événements » et
+  « cet événement et les suivants » modifient la série elle-même, demandée à
+  Google à ce moment-là.
 * L'accès aux données passe par l'interface `CalendarRepository` : le futur
   backend C# pourra la remplacer sans toucher à l'interface utilisateur.
 
@@ -173,8 +178,11 @@ flutter run --dart-define=GOOGLE_SERVER_CLIENT_ID=xxx.apps.googleusercontent.com
 
 ```bash
 flutter analyze
-flutter test
+TZ=Europe/Paris flutter test
 ```
+
+Les changements d'heure ne sont vérifiés que si la machine est dans un fuseau
+qui en a : c'est le rôle de `TZ`. La CI lance les tests dans trois fuseaux.
 
 Les tests couvrent le calcul des récurrences (y compris changement d'heure),
 le parseur et le générateur iCal, le client CalDAV, les algorithmes de

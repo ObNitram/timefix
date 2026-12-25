@@ -299,7 +299,7 @@ void main() {
 
     test('reminders are sent to Google only when asked, keeping useDefault', () {
       final e = event(reminders: const [Reminder(30, ReminderType.push), Reminder(5, ReminderType.alarm)]);
-      expect(GoogleMapper.toGoogle(e, includeReminders: false).reminders, isNull);
+      expect(GoogleMapper.patch(e, e.copyWith(title: 'Renamed')).reminders, isNull);
       final withDefaults =
           GoogleMapper.toGoogle(e, calendarDefaults: const [Reminder(30, ReminderType.push)]).reminders!;
       expect(withDefaults.useDefault, isTrue);

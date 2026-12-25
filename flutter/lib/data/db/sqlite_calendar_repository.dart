@@ -8,6 +8,7 @@ import '../../core/date_utils.dart';
 import '../../core/text.dart';
 import '../../domain/models.dart';
 import '../../domain/reminders.dart';
+import '../../domain/search_results.dart';
 import '../calendar_repository.dart';
 
 /// SQLite implementation of [CalendarRepository].
@@ -382,24 +383,37 @@ class SqliteCalendarRepository implements CalendarRepository {
     final rows = await _db.query('events',
         columns: ['id'],
         where: 'calendar_id = ? AND (recurring_remote_id = ? OR (remote_id = ? AND recurrence_id IS NOT NULL))',
-        whereArgs: [calendarId, recurringRemoteId, uid]);
+        // SQLite arguments cannot be null, and no event has an empty id.
+        whereArgs: [calendarId, recurringRemoteId ?? '', uid ?? '']);
     return [for (final r in rows) r['id'] as String];
   }
 
   @override
   Future<List<CalendarEvent>> searchEvents(String query, Set<String> calendarIds,
-      {int limit = 200}) async {
-    if (calendarIds.isEmpty || query.trim().isEmpty) return const [];
-    final like = '%${query.trim()}%';
-    final placeholders = List.filled(calendarIds.length, '?').join(',');
-    final rows = await _db.rawQuery('''
-      SELECT * FROM events
-      WHERE calendar_id IN ($placeholders)
-        AND (title LIKE ? OR location LIKE ? OR description LIKE ?)
-      ORDER BY start_ms
-      LIMIT ?
-    ''', [...calendarIds, like, like, like, limit]);
-    return rows.map(_eventFromRow).toList();
+      {int limit = 200, DateTime? now}) async {
+    final q = foldForSearch(query.trim());
+    if (calendarIds.isEmpty || q.isEmpty) return const [];
+    final time = now ?? DateTime.now();
+    final like = '%${q.replaceAllMapped(RegExp(r'[\\%_]'), (m) => '\\${m[0]}')}%';
+    final found = "calendar_id IN (${List.filled(calendarIds.length, '?').join(',')})"
+        r" AND search_text LIKE ? ESCAPE '\'";
+    const series = '(rrule IS NOT NULL OR rdates IS NOT NULL)';
+    // One row for each Google series: SQLite takes the other columns from the
+    // row that has the minimum or the maximum.
+    const bySeries = "COALESCE(calendar_id || '|' || recurring_remote_id, id)";
+    final ms = time.millisecondsSinceEpoch;
+    final rows = [
+      ...await _db.rawQuery('SELECT * FROM events WHERE $found AND $series', [...calendarIds, like]),
+      ...await _db.rawQuery(
+          'SELECT *, MIN(start_ms) FROM events WHERE $found AND NOT $series AND end_ms > ? '
+          'GROUP BY $bySeries ORDER BY start_ms LIMIT ?',
+          [...calendarIds, like, ms, limit]),
+      ...await _db.rawQuery(
+          'SELECT *, MAX(start_ms) FROM events WHERE $found AND NOT $series AND end_ms <= ? '
+          'GROUP BY $bySeries ORDER BY start_ms DESC LIMIT ?',
+          [...calendarIds, like, ms, limit]),
+    ];
+    return nearestResults(rows.map(_eventFromRow), time, limit);
   }
 
   static int _encodeDate(DateTime d, bool allDay) => allDay

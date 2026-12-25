@@ -61,9 +61,9 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   List<Reminder>? _remindersBeforeSwitch;
   List<Reminder>? _remindersAfterSwitch;
 
-  /// Reminders of a Google instance that only this device keeps, as loaded:
-  /// a change asks whether it applies to the whole series.
-  List<Reminder>? _deviceOnlyAtLoad;
+  /// Rule of the event as opened. Google instances do not have the one of
+  /// their series: null until it is received.
+  late String? _storedRrule = _original?.rrule;
 
   bool _dirty = false;
   bool _saving = false;
@@ -74,10 +74,10 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   bool get _isNew => widget.occurrence == null;
   CalendarEvent? get _original => widget.occurrence?.event;
 
-  /// Google instances of a series and CalDAV modified occurrences can only be
-  /// edited one at a time.
-  bool get _isSeriesInstance =>
-      _original?.recurringRemoteId != null || _original?.recurrenceId != null;
+  bool get _isGoogleInstance => _original?.recurringRemoteId != null;
+
+  /// Modified occurrences can only be edited one at a time.
+  bool get _isModifiedOccurrence => !_isGoogleInstance && _original?.recurrenceId != null;
 
   @override
   void initState() {
@@ -97,6 +97,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       _color = e.color;
       _reminders = e.reminders;
       _loadDeviceReminders(e);
+      if (_isGoogleInstance) _loadSeriesRule(e);
     } else {
       final now = DateTime.now();
       _allDay = widget.initialAllDay;
@@ -139,9 +140,17 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   Future<void> _loadDeviceReminders(CalendarEvent e) async {
     final local = await ref.read(repositoryProvider).localReminders(deviceReminderKeys(e).toSet());
     if (!mounted || _remindersTouched) return;
-    final effective = effectiveReminders(e, local);
-    _deviceOnlyAtLoad = EventService.splitGoogleReminders(effective).local;
-    if (local.isNotEmpty) setState(() => _reminders = effective);
+    if (local.isNotEmpty) setState(() => _reminders = effectiveReminders(e, local));
+  }
+
+  Future<void> _loadSeriesRule(CalendarEvent e) async {
+    CalendarEvent? series;
+    try {
+      series = await ref.read(eventServiceProvider).googleSeriesOf(e);
+    } catch (_) {
+      // Offline: the rest of the event can still be read.
+    }
+    if (mounted && series != null) setState(() => _rrule = _storedRrule = series!.rrule);
   }
 
   void _update(VoidCallback fn) => setState(() {
@@ -151,7 +160,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
         // A rule chosen here follows the date ("every Monday" moved to a
         // Tuesday). An event's own rule follows on save, for the occurrences
         // the change applies to.
-        if (_rrule != null && _rrule != _original?.rrule) _rrule = rruleMovedBy(_rrule!, start, _start);
+        if (_rrule != null && _rrule != _storedRrule) _rrule = rruleMovedBy(_rrule!, start, _start);
       });
 
   Future<void> _pickDate({required bool isStart}) async {
@@ -309,7 +318,11 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       description: _description.text.trim().isEmpty ? null : _description.text.trim(),
       location: _location.text.trim().isEmpty ? null : _location.text.trim(),
       timeZone: base.timeZone,
-      rrule: _isSeriesInstance ? null : _rrule,
+      rrule: _isGoogleInstance && _rrule == _storedRrule
+          ? null
+          : _isGoogleInstance
+              ? _rrule ?? ''
+              : _rrule,
       exdates: base.exdates,
       color: _color,
       remoteId: base.remoteId,
@@ -323,10 +336,10 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     final l10n = context.l10n;
     final edited = _buildEvent(calendarId);
     final service = ref.read(eventServiceProvider);
-    var scope = RecurrenceScope.all;
+    RecurrenceScope? scope;
     final original = _original;
-    if (original != null && original.isRecurring) {
-      final ruleChanged = edited.rrule != original.rrule;
+    if (original != null && (original.isRecurring || _isGoogleInstance)) {
+      final ruleChanged = _rrule != _storedRrule;
       final s = await askRecurrenceScope(
         context,
         title: l10n.editRecurringTitle,
@@ -338,29 +351,13 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       if (s == null) return;
       scope = s;
     }
-    RecurrenceScope? deviceScope;
-    final deviceOnlyAtLoad = _deviceOnlyAtLoad;
-    if (original?.recurringRemoteId != null &&
-        deviceOnlyAtLoad != null &&
-        edited.calendarId == original!.calendarId &&
-        !listEquals(EventService.splitGoogleReminders(edited.reminders).local, deviceOnlyAtLoad)) {
-      if (!mounted) return;
-      deviceScope = await askRecurrenceScope(
-        context,
-        title: l10n.deviceRemindersScopeTitle,
-        confirmLabel: l10n.ok,
-        options: const [RecurrenceScope.thisEvent, RecurrenceScope.all],
-      );
-      if (deviceScope == null) return;
-    }
     if (!mounted) return;
     setState(() => _saving = true);
     final ok = await runGuarded(context, () async {
       if (original == null) {
         await service.create(edited);
       } else {
-        await service.update(
-            original: widget.occurrence!, edited: edited, scope: scope, deviceScope: deviceScope);
+        await service.update(original: widget.occurrence!, edited: edited, scope: scope);
       }
       ref.read(dataRevisionProvider.notifier).bump();
     });
@@ -394,8 +391,8 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     _calendarId ??= writable.isEmpty ? null : writable.first.id;
     final calendar = _calendarId == null ? null : calendarsById[_calendarId];
 
-    // Google series instances can only move inside their own calendar.
-    final calendarChoices = _isSeriesInstance
+    // Members of a series stay in its calendar.
+    final calendarChoices = _isGoogleInstance || _isModifiedOccurrence
         ? writable.where((c) => c.id == _original!.calendarId).toList()
         : writable;
 
@@ -471,18 +468,22 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                   ),
                   _EditorRow(
                     icon: Icons.repeat,
-                    onTap: _isSeriesInstance ? null : _pickRecurrence,
+                    onTap: _isModifiedOccurrence || (_isGoogleInstance && _storedRrule == null)
+                        ? null
+                        : _pickRecurrence,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _rrule == null
-                              ? l10n.repeatNone
-                              : describeRruleSafe(
-                                  context, _buildEvent(calendar.id).copyWith(start: _start)),
+                          _rrule != null
+                              ? describeRruleSafe(context,
+                                  _buildEvent(calendar.id).copyWith(start: _start, rrule: _rrule))
+                              : _isGoogleInstance && _storedRrule == null
+                                  ? l10n.repeatSeries
+                                  : l10n.repeatNone,
                           style: const TextStyle(fontSize: 16),
                         ),
-                        if (_isSeriesInstance)
+                        if (_isModifiedOccurrence)
                           Text(l10n.seriesInstanceNote,
                               style: TextStyle(fontSize: 12, color: scheme.mutedText)),
                       ],

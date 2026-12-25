@@ -45,7 +45,11 @@ void main() {
       }
       return http.Response('not found', 404);
     });
-    sync = SyncService(repository: repo, ical: IcalService(client: client), google: google);
+    sync = SyncService(
+        repository: repo,
+        ical: IcalService(client: client),
+        google: google,
+        now: () => DateTime(2026, 11, 10));
     events = EventService(repository: repo, google: google, sync: sync);
     await sync.ensureLocalCalendar('Mon calendrier');
   });
@@ -294,10 +298,10 @@ void main() {
     // The new series keeps the 5 remaining occurrences of COUNT=10.
     expect(occ.where((o) => o.title == 'Daily'), hasLength(5));
 
-    // Delete all of the first series.
+    // Delete all of the first series, with its moved occurrence.
     await events.delete(occ.firstWhere((o) => o.title == 'Standup' && o.event.isRecurring));
     occ = await occurrences(range);
-    expect(occ.where((o) => o.title == 'Standup'), hasLength(1));
+    expect(occ.where((o) => o.title == 'Standup'), isEmpty);
   });
 
   test('local series moved from Monday to Tuesday for all occurrences', () async {

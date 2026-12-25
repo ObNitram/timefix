@@ -1,8 +1,5 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timefix/app.dart';
 import 'package:timefix/core/colors.dart';
@@ -19,60 +16,9 @@ import 'package:timefix/state/settings.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
 import 'fakes/fake_caldav_server.dart';
+import 'fakes/fake_google_gateway.dart';
 
-/// In-memory fake of the Google Calendar API.
-class FakeGoogleGateway implements GoogleCalendarGateway {
-  final calendars = <gcal.CalendarListEntry>[];
-  final events = <String, List<gcal.Event>>{};
-  int _ids = 0;
-  String email = 'user@example.com';
-
-  @override
-  Future<String> signIn() async => email;
-  @override
-  Future<void> signOut() async {}
-  @override
-  Future<String?> currentAccount() async => email;
-
-  @override
-  Future<List<gcal.CalendarListEntry>> listCalendars({bool interactive = false}) async =>
-      calendars;
-
-  @override
-  Future<List<gcal.Event>> listEvents(String calendarId, DateTime timeMin, DateTime timeMax,
-          {bool interactive = false}) async =>
-      events[calendarId] ?? [];
-
-  @override
-  Future<gcal.Event> insertEvent(String calendarId, gcal.Event event) async {
-    event.id = 'g${_ids++}';
-    events.putIfAbsent(calendarId, () => []).add(event);
-    return event;
-  }
-
-  /// Body of the last PATCH request.
-  gcal.Event? lastPatch;
-
-  @override
-  Future<gcal.Event> patchEvent(String calendarId, String eventId, gcal.Event event) async {
-    lastPatch = event;
-    final list = events[calendarId]!;
-    final i = list.indexWhere((e) => e.id == eventId);
-    // PATCH: the fields sent replace the stored ones, the others are kept.
-    final merged = gcal.Event.fromJson({
-      ...jsonDecode(jsonEncode(list[i].toJson())) as Map<String, dynamic>,
-      ...jsonDecode(jsonEncode(event.toJson())) as Map<String, dynamic>,
-      'id': eventId,
-    });
-    list[i] = merged;
-    return merged;
-  }
-
-  @override
-  Future<void> deleteEvent(String calendarId, String eventId) async {
-    events[calendarId]?.removeWhere((e) => e.id == eventId);
-  }
-}
+export 'fakes/fake_google_gateway.dart';
 
 /// Repository with a local source, two calendars and a few events around
 /// today.

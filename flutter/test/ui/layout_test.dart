@@ -54,9 +54,17 @@ void main() {
     });
 
     test('events are placed on wall-clock minutes on DST change days', () {
-      // Europe: 29 March 2026 (spring forward), 25 October 2026 (fall back).
-      // Meaningful when run with TZ=Europe/Paris.
-      for (final d in [DateTime(2026, 3, 29), DateTime(2026, 10, 25)]) {
+      // The days of the zone of this machine that are not 24 hours long.
+      final changes = [
+        for (var i = 1; i <= 365; i++)
+          if (DateTime(2026, 1, i + 1).difference(DateTime(2026, 1, i)).inHours != 24)
+            DateTime(2026, 1, i),
+      ];
+      if (changes.isEmpty) {
+        markTestSkipped('The clocks never change in this time zone: run with TZ=Europe/Paris.');
+        return;
+      }
+      for (final d in changes) {
         final r = layoutDay(d, [
           occ('a', DateTime(d.year, d.month, d.day, 9), DateTime(d.year, d.month, d.day, 10)),
           occ('b', DateTime(d.year, d.month, d.day, 22), DateTime(d.year, d.month, d.day + 1, 1)),

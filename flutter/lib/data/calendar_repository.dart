@@ -1,6 +1,8 @@
 import '../core/date_utils.dart';
+import '../core/text.dart';
 import '../domain/models.dart';
 import '../domain/reminders.dart';
+import '../domain/search_results.dart';
 
 /// Persistence of sources, calendars and events.
 abstract class CalendarRepository {
@@ -59,9 +61,11 @@ abstract class CalendarRepository {
   /// [uid].
   Future<List<String>> seriesMemberIds(String calendarId, {String? recurringRemoteId, String? uid});
 
-  /// Events whose title, location or description contains [query].
+  /// Events whose title, location or description contains [query], without
+  /// regard to case and accents: every series, then the [limit] events nearest
+  /// to [now] (see [nearestResults]).
   Future<List<CalendarEvent>> searchEvents(String query, Set<String> calendarIds,
-      {int limit = 200});
+      {int limit = 200, DateTime? now});
 }
 
 /// Simple in-memory implementation, used for tests and previews.
@@ -191,15 +195,14 @@ class InMemoryCalendarRepository implements CalendarRepository {
 
   @override
   Future<List<CalendarEvent>> searchEvents(String query, Set<String> calendarIds,
-      {int limit = 200}) async {
-    final q = query.toLowerCase();
-    return _events.values
-        .where((e) =>
+      {int limit = 200, DateTime? now}) async {
+    final q = foldForSearch(query.trim());
+    if (q.isEmpty) return const [];
+    return nearestResults(
+        _events.values.where((e) =>
             calendarIds.contains(e.calendarId) &&
-            (e.title.toLowerCase().contains(q) ||
-                (e.location?.toLowerCase().contains(q) ?? false) ||
-                (e.description?.toLowerCase().contains(q) ?? false)))
-        .take(limit)
-        .toList();
+            searchText(e.title, e.location, e.description).contains(q)),
+        now ?? DateTime.now(),
+        limit);
   }
 }

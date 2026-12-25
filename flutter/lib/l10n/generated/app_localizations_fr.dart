@@ -824,4 +824,7 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get remindersSentinel =>
       'Ouvrez TimeFix pour programmer vos prochains rappels.';
+
+  @override
+  String get repeatSeries => 'Fait partie d\'une série';
 }

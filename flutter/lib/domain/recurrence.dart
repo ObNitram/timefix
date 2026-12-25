@@ -1,165 +1,161 @@
-import 'package:rrule/rrule.dart';
-import 'package:timezone/timezone.dart' as tz;
+import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../core/date_utils.dart';
 import '../core/time_zone.dart';
 import 'models.dart';
+import 'recurrence_pattern.dart';
+
+/// Converts the dates of an event to the wall-clock times its recurrence is
+/// computed on, and back: a weekly 9:00 meeting stays at 9:00 across DST
+/// changes, in the event's own time zone.
+class EventClock {
+  EventClock({required this.allDay, String? timeZone}) : _clock = WallClock(timeZone);
+
+  EventClock.of(CalendarEvent event) : this(allDay: event.allDay, timeZone: event.timeZone);
+
+  final bool allDay;
+  final WallClock _clock;
+
+  /// Wall-clock time of [d], written as a UTC [DateTime]. All-day events have
+  /// dates, which belong to no time zone.
+  DateTime wall(DateTime d) => allDay ? DateTime.utc(d.year, d.month, d.day) : _clock.wall(d);
+
+  /// Start of an occurrence (a local [DateTime]) from its wall-clock time.
+  DateTime start(DateTime wall) =>
+      allDay ? DateTime(wall.year, wall.month, wall.day) : _clock.instant(wall);
+
+  /// Last wall-clock time a rule may repeat at. Null without an UNTIL.
+  DateTime? untilWall(ICalendarDate? until) {
+    if (until == null) return null;
+    final v = until.value;
+    if (until.isDateOnly || allDay) return DateTime.utc(v.year, v.month, v.day, 23, 59, 59);
+    return until.isUtc ? _clock.wall(v) : v;
+  }
+}
 
 /// Expands events into concrete occurrences.
-///
-/// Recurrences are computed in the event's own time zone (wall-clock time) so
-/// that a weekly 9:00 meeting stays at 9:00 across DST changes.
 class RecurrenceExpander {
-  const RecurrenceExpander({this.maxIterations = 10000});
+  const RecurrenceExpander({this.maxOccurrences = 2500});
 
-  final int maxIterations;
+  /// Most occurrences returned for one event, for rules by the minute or by
+  /// the second.
+  final int maxOccurrences;
 
   /// Returns the `(start, end)` of every occurrence of [event] that overlaps
-  /// [range].
+  /// [range]. The start of the series is always its first occurrence, even
+  /// when it does not match the rule.
   List<(DateTime, DateTime)> occurrences(CalendarEvent event, DateRange range) {
     if (!event.isRecurring) {
       return range.overlaps(event.start, event.end)
           ? [(event.start, event.end)]
           : const [];
     }
-    try {
-      return _expand(event, range);
-    } catch (_) {
-      // Unsupported rule: fall back to the first occurrence only.
-      return range.overlaps(event.start, event.end)
-          ? [(event.start, event.end)]
-          : const [];
-    }
-  }
-
-  List<(DateTime, DateTime)> _expand(CalendarEvent event, DateRange range) {
-    final parsed = parseRrule(event.rrule!);
-    final rule = RecurrenceRule.fromString('RRULE:${parsed.ruleWithoutUntil}');
-    final loc = _location(event.timeZone);
-
-    final DateTime baseWall;
-    if (event.allDay) {
-      baseWall = DateTime.utc(event.start.year, event.start.month, event.start.day);
-    } else {
-      baseWall = _toWall(event.start, loc);
-    }
-
-    DateTime? untilWall;
-    final until = parsed.until;
-    if (until != null) {
-      if (until.isDateOnly) {
-        // Inclusive date: allow every occurrence starting that day.
-        untilWall = DateTime.utc(until.value.year, until.value.month,
-            until.value.day, 23, 59, 59);
-      } else if (until.isUtc) {
-        untilWall = event.allDay
-            ? DateTime.utc(until.value.year, until.value.month, until.value.day,
-                23, 59, 59)
-            : _toWall(until.value.toLocal(), loc);
-      } else {
-        untilWall = until.value;
-      }
-    }
-
-    final duration = event.allDay
+    final clock = EventClock.of(event);
+    final length = event.allDay
         ? Duration(days: daysBetween(event.start, event.end))
         : event.end.difference(event.start);
 
-    // Wall-clock search window, with a margin for DST / time zone offsets.
-    final afterWall = (event.allDay
-            ? DateTime.utc(range.start.year, range.start.month, range.start.day)
-            : _toWall(range.start, loc))
-        .subtract(duration)
-        .subtract(const Duration(days: 2));
-    final beforeWall = (event.allDay
-            ? DateTime.utc(range.end.year, range.end.month, range.end.day)
-            : _toWall(range.end, loc))
-        .add(const Duration(days: 2));
-
-    if (baseWall.isAfter(beforeWall)) return const [];
-
-    final excluded = {for (final d in event.exdates) _key(d, event.allDay)};
-
+    DateTime plain(DateTime d) => DateTime.fromMillisecondsSinceEpoch(d.millisecondsSinceEpoch);
+    // Dates given as such are kept exactly: when clocks are set back, the same
+    // time exists twice.
+    final given = {
+      for (final d in [event.start, ...event.rdates]) clock.wall(d): plain(d),
+    };
+    final seen = event.exdates.map(clock.wall).toSet();
+    final starts = event.exdates.map(plain).toSet();
     final result = <(DateTime, DateTime)>[];
-    var iterations = 0;
-    var sawBase = false;
-
-    void consider(DateTime wall) {
-      final start = event.allDay
-          ? DateTime(wall.year, wall.month, wall.day)
-          : _fromWall(wall, loc);
-      final end = event.allDay
-          ? addDays(start, duration.inDays)
-          : start.add(duration);
-      if (excluded.contains(_key(start, event.allDay))) return;
+    void add(DateTime wall) {
+      if (!seen.add(wall)) return;
+      final start = given[wall] ?? clock.start(wall);
+      // When clocks are set forward, a time that does not exist becomes the
+      // next hour: the occurrence is excluded, or repeated, under that time.
+      if (!starts.add(start)) return;
+      final end = event.allDay ? addDays(start, length.inDays) : start.add(length);
       if (range.overlaps(start, end)) result.add((start, end));
     }
 
-    for (final wall in rule.getInstances(start: baseWall)) {
-      if (++iterations > maxIterations) break;
-      if (untilWall != null && wall.isAfter(untilWall)) break;
-      if (wall.isAfter(beforeWall)) break;
-      if (wall == baseWall) sawBase = true;
-      if (wall.isBefore(afterWall)) continue;
-      consider(wall);
+    given.keys.forEach(add);
+    // Wall-clock window, with a margin for the changes of UTC offset.
+    const margin = Duration(hours: 3);
+    final from = clock.wall(range.start.subtract(length)).subtract(margin);
+    final to = clock.wall(range.end).add(margin);
+    for (final wall in ruleInstances(event, from: from, to: to)) {
+      if (result.length >= maxOccurrences) break;
+      add(wall);
     }
-    // RFC 5545: DTSTART is always the first occurrence, even if it does not
-    // match the rule.
-    if (!sawBase && !baseWall.isBefore(afterWall)) {
-      consider(baseWall);
-      result.sort((a, b) => a.$1.compareTo(b.$1));
-    }
+    result.sort((a, b) => a.$1.compareTo(b.$1));
     return result;
   }
 
-  static String _key(DateTime d, bool allDay) => allDay
-      ? '${d.year}-${d.month}-${d.day}'
-      : d.toUtc().millisecondsSinceEpoch.toString();
-
-  static tz.Location _location(String? name) {
-    if (name != null) {
-      try {
-        return tz.getLocation(name);
-      } catch (_) {}
+  /// Wall-clock times (see [EventClock]) given by the rule of [event], in
+  /// order, whether excluded or not. Those outside of [from] and [to] are not
+  /// computed. Empty for a rule the app cannot expand: only the first
+  /// occurrence of the event is known then.
+  static Iterable<DateTime> ruleInstances(CalendarEvent event, {DateTime? from, DateTime? to}) {
+    final rule = event.rrule;
+    if (rule == null || rule.isEmpty) return const [];
+    final parsed = parseRrule(rule);
+    final clock = EventClock.of(event);
+    // All-day events have no time of day for a rule by the hour to change.
+    if (event.allDay && (parsed.pattern?.frequency.index ?? 0) >= Frequency.hourly.index) {
+      return const [];
     }
-    return deviceLocation;
+    var last = to;
+    final until = clock.untilWall(parsed.until);
+    if (until != null && (last == null || until.isBefore(last))) last = until;
+    return parsed.pattern?.instances(clock.wall(event.start), from: from, to: last) ?? const [];
   }
 
-  /// Wall-clock time of [instant] in [loc], encoded as a UTC DateTime (the
-  /// representation expected by the rrule package).
-  static DateTime _toWall(DateTime instant, tz.Location loc) {
-    final t = tz.TZDateTime.from(instant, loc);
-    return DateTime.utc(t.year, t.month, t.day, t.hour, t.minute, t.second);
+  /// Wall-clock time of the occurrence of [event], excluded or not, that
+  /// starts at [start]. Null when the series has no such occurrence.
+  static DateTime? slotOf(CalendarEvent event, DateTime start) {
+    final clock = EventClock.of(event);
+    final wall = clock.wall(start);
+    bool matches(DateTime d) => d == wall || clock.start(d).isAtSameMomentAs(start);
+    if (matches(clock.wall(event.start)) || event.rdates.map(clock.wall).any(matches)) return wall;
+    // A time skipped by the clocks is shown later, up to a few hours.
+    return ruleInstances(event, from: wall, to: wall).firstOrNull ??
+        ruleInstances(event, from: wall.subtract(const Duration(hours: 3)), to: wall)
+            .where(matches)
+            .firstOrNull;
   }
 
-  static DateTime _fromWall(DateTime wall, tz.Location loc) =>
-      DateTime.fromMillisecondsSinceEpoch(tz.TZDateTime(
-        loc,
-        wall.year,
-        wall.month,
-        wall.day,
-        wall.hour,
-        wall.minute,
-        wall.second,
-      ).millisecondsSinceEpoch);
+  /// Whether [event] still has an occurrence that is not excluded. True for a
+  /// rule the app cannot expand.
+  static bool hasOccurrences(CalendarEvent event) {
+    final rule = event.rrule ?? '';
+    if (rule.isNotEmpty && parseRrule(rule).pattern == null) return true;
+    final clock = EventClock.of(event);
+    final excluded = event.exdates.map(clock.wall).toSet();
+    return [event.start, ...event.rdates]
+        .map(clock.wall)
+        .followedBy(ruleInstances(event))
+        .any((d) => !excluded.contains(d) && !excluded.contains(clock.wall(clock.start(d))));
+  }
 }
 
-/// A parsed `UNTIL` value.
-class RruleUntil {
-  const RruleUntil(this.value, {required this.isDateOnly, required this.isUtc});
+/// A date or a time as written in a recurrence rule or in a list of dates.
+class ICalendarDate {
+  const ICalendarDate(this.value, {required this.isDateOnly, required this.isUtc});
 
-  /// Date/time fields as written in the rule (encoded as a UTC DateTime).
+  /// Date/time fields as written (encoded as a UTC DateTime).
   final DateTime value;
   final bool isDateOnly;
   final bool isUtc;
 }
 
 class ParsedRrule {
-  const ParsedRrule(this.parts, this.ruleWithoutUntil, this.until);
+  ParsedRrule(this.parts, this.until);
 
   final Map<String, String> parts;
-  final String ruleWithoutUntil;
-  final RruleUntil? until;
+  final ICalendarDate? until;
+
+  /// Null for a rule the app cannot expand.
+  late final RecurrencePattern? pattern = () {
+    final p = RecurrencePattern.parse(parts);
+    if (p == null) debugPrint('Unsupported recurrence rule: ${joinRrule(parts)}');
+    return p;
+  }();
 
   String? get freq => parts['FREQ'];
   int get interval => int.tryParse(parts['INTERVAL'] ?? '') ?? 1;
@@ -168,38 +164,45 @@ class ParsedRrule {
       parts['BYDAY']?.split(',').where((s) => s.isNotEmpty).toList() ?? const [];
 }
 
+/// Rules already read. The same few rules are expanded for every screen.
+final _parsedRules = <String, ParsedRrule>{};
+
 ParsedRrule parseRrule(String rule) {
+  final known = _parsedRules[rule];
+  if (known != null) return known;
+  if (_parsedRules.length > 1000) _parsedRules.clear();
+  return _parsedRules[rule] = _parseRrule(rule);
+}
+
+ParsedRrule _parseRrule(String rule) {
   var r = rule.trim();
   if (r.toUpperCase().startsWith('RRULE:')) r = r.substring(6);
   final parts = <String, String>{};
-  final kept = <String>[];
-  RruleUntil? until;
   for (final part in r.split(';')) {
-    if (part.isEmpty) continue;
     final eq = part.indexOf('=');
     if (eq < 0) continue;
-    final key = part.substring(0, eq).toUpperCase();
-    final value = part.substring(eq + 1);
-    parts[key] = value;
-    if (key == 'UNTIL') {
-      until = _parseUntil(value);
-    } else {
-      kept.add('$key=$value');
-    }
+    parts[part.substring(0, eq).trim().toUpperCase()] = part.substring(eq + 1);
   }
-  return ParsedRrule(parts, kept.join(';'), until);
+  final until = parts['UNTIL'];
+  return ParsedRrule(Map.unmodifiable(parts), until == null ? null : parseICalendarDate(until));
 }
 
-RruleUntil? _parseUntil(String v) {
+/// The rule made of [parts], the reverse of [parseRrule].
+String joinRrule(Map<String, String> parts) =>
+    parts.entries.map((e) => '${e.key}=${e.value}').join(';');
+
+/// Reads `20261104`, `20261104T090000` or `20261104T080000Z`. Null for anything
+/// else.
+ICalendarDate? parseICalendarDate(String v) {
   final m = RegExp(r'^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$')
       .firstMatch(v.trim());
   if (m == null) return null;
   final y = int.parse(m.group(1)!), mo = int.parse(m.group(2)!),
       d = int.parse(m.group(3)!);
   if (m.group(4) == null) {
-    return RruleUntil(DateTime.utc(y, mo, d), isDateOnly: true, isUtc: false);
+    return ICalendarDate(DateTime.utc(y, mo, d), isDateOnly: true, isUtc: false);
   }
-  return RruleUntil(
+  return ICalendarDate(
     DateTime.utc(y, mo, d, int.parse(m.group(4)!), int.parse(m.group(5)!),
         int.parse(m.group(6)!)),
     isDateOnly: false,
@@ -211,9 +214,7 @@ RruleUntil? _parseUntil(String v) {
 /// Calendar's quick choices).
 enum RecurrencePreset { none, daily, weekly, monthly, yearly, weekdays, custom }
 
-const _weekdayCodes = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
-
-String weekdayCode(DateTime d) => _weekdayCodes[d.weekday - 1];
+String weekdayCode(DateTime d) => weekdayCodes[d.weekday - 1];
 
 /// Builds the rule string for a preset, relative to the event start.
 String? rruleForPreset(RecurrencePreset preset, DateTime start) {
@@ -234,47 +235,77 @@ String? rruleForPreset(RecurrencePreset preset, DateTime start) {
   }
 }
 
-/// Detects which preset (if any) a rule corresponds to.
-RecurrencePreset presetForRrule(String? rule) {
+/// Detects which preset (if any) a rule corresponds to. With the [start] of
+/// the series (its date in the time zone of the event, see [EventClock.wall]),
+/// a rule that repeats on another day is not a preset.
+RecurrencePreset presetForRrule(String? rule, [DateTime? start]) {
   if (rule == null || rule.isEmpty) return RecurrencePreset.none;
   final p = parseRrule(rule);
-  final simple = p.interval == 1 && p.count == null && p.until == null;
-  final otherKeys = p.parts.keys
-      .where((k) => !const {'FREQ', 'BYDAY', 'BYMONTHDAY', 'WKST', 'INTERVAL'}
-          .contains(k))
-      .isNotEmpty;
-  if (!simple || otherKeys) return RecurrencePreset.custom;
-  switch (p.freq) {
-    case 'DAILY':
-      return p.byDay.isEmpty ? RecurrencePreset.daily : RecurrencePreset.custom;
-    case 'WEEKLY':
-      if (p.byDay.length == 5 &&
-          p.byDay.toSet().containsAll(const ['MO', 'TU', 'WE', 'TH', 'FR'])) {
-        return RecurrencePreset.weekdays;
-      }
-      return p.byDay.length <= 1 ? RecurrencePreset.weekly : RecurrencePreset.custom;
-    case 'MONTHLY':
-      return p.byDay.isEmpty ? RecurrencePreset.monthly : RecurrencePreset.custom;
-    case 'YEARLY':
-      return RecurrencePreset.yearly;
-  }
-  return RecurrencePreset.custom;
+  final days = p.byDay.toSet();
+  final preset = switch (p.freq) {
+    'DAILY' => RecurrencePreset.daily,
+    'WEEKLY' when days.length == 5 && days.containsAll(weekdayCodes.take(5)) =>
+      RecurrencePreset.weekdays,
+    'WEEKLY' => RecurrencePreset.weekly,
+    'MONTHLY' => RecurrencePreset.monthly,
+    'YEARLY' => RecurrencePreset.yearly,
+    _ => RecurrencePreset.custom,
+  };
+  // The parts the preset would write for this start, or that change nothing.
+  final expected = {
+    'FREQ': p.freq,
+    'INTERVAL': '1',
+    'WKST': p.parts['WKST'],
+    if (preset == RecurrencePreset.weekdays || (preset == RecurrencePreset.weekly && days.length == 1))
+      'BYDAY': preset == RecurrencePreset.weekdays || start == null
+          ? p.parts['BYDAY']
+          : weekdayCode(start),
+    if (preset == RecurrencePreset.monthly || preset == RecurrencePreset.yearly)
+      'BYMONTHDAY': start == null && (int.tryParse(p.parts['BYMONTHDAY'] ?? '') ?? 0) > 0
+          ? p.parts['BYMONTHDAY']
+          : '${start?.day}',
+    if (preset == RecurrencePreset.yearly) 'BYMONTH': '${start?.month}',
+  };
+  return p.parts.entries.every((e) => expected[e.key] == e.value) ? preset : RecurrencePreset.custom;
+}
+
+String _two(int v) => v.toString().padLeft(2, '0');
+
+/// Writes the wall-clock time [wall] of an event for its UNTIL or its excluded
+/// dates: a date for an all-day event, a UTC time otherwise.
+String formatICalendarDate(DateTime wall, EventClock clock) {
+  String date(DateTime d) => '${d.year.toString().padLeft(4, '0')}${_two(d.month)}${_two(d.day)}';
+  if (clock.allDay) return date(wall);
+  final utc = clock.start(wall).toUtc();
+  return '${date(utc)}T${_two(utc.hour)}${_two(utc.minute)}${_two(utc.second)}Z';
+}
+
+/// Last day (local midnight) a series may repeat on according to the UNTIL of
+/// its [rule], to show it: UNTIL itself is written in UTC, where the day may
+/// be another one. Null without an UNTIL.
+DateTime? rruleLastDay(String rule, {bool allDay = false, String? timeZone}) {
+  final until = EventClock(allDay: allDay, timeZone: timeZone).untilWall(parseRrule(rule).until);
+  return until == null ? null : DateTime(until.year, until.month, until.day);
 }
 
 /// Returns [rule] with an UNTIL set so that the series stops before
-/// [occurrenceStart] ("this and following" edits / deletions).
-String rruleEndingBefore(String rule, DateTime occurrenceStart, bool allDay) {
-  final p = parseRrule(rule);
-  final parts = Map.of(p.parts)
+/// [occurrenceStart] ("this and following" edits / deletions). The series
+/// ends with the day before, in the time zone of the event: that is the last
+/// day calendar apps then show.
+String rruleEndingBefore(String rule, DateTime occurrenceStart, bool allDay, {String? timeZone}) {
+  final parsed = parseRrule(rule);
+  final parts = Map.of(parsed.parts)
     ..remove('COUNT')
     ..remove('UNTIL');
-  final until = allDay
-      ? addDays(dateOnly(occurrenceStart), -1)
-      : occurrenceStart.toUtc().subtract(const Duration(seconds: 1));
-  String two(int v) => v.toString().padLeft(2, '0');
-  parts['UNTIL'] = allDay
-      ? '${until.year}${two(until.month)}${two(until.day)}'
-      : '${until.year}${two(until.month)}${two(until.day)}T'
-          '${two(until.hour)}${two(until.minute)}${two(until.second)}Z';
-  return parts.entries.map((e) => '${e.key}=${e.value}').join(';');
+  final clock = EventClock(allDay: allDay, timeZone: timeZone);
+  final wall = clock.wall(occurrenceStart);
+  final p = parsed.pattern;
+  final onceADay = p == null ||
+      (p.frequency.index <= Frequency.daily.index &&
+          [p.hours, p.minutes, p.seconds].every((times) => times.length <= 1));
+  final until = onceADay || allDay
+      ? DateTime.utc(wall.year, wall.month, wall.day - 1, 23, 59, 59)
+      : wall.subtract(const Duration(seconds: 1));
+  parts['UNTIL'] = formatICalendarDate(until, clock);
+  return joinRrule(parts);
 }

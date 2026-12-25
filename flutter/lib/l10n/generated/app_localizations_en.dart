@@ -821,4 +821,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get remindersSentinel =>
       'Open TimeFix to schedule your next reminders.';
+
+  @override
+  String get repeatSeries => 'Part of a series';
 }

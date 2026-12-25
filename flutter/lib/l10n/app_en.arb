@@ -210,5 +210,6 @@
   "alarmSnoozeShort": "Snooze",
   "notificationPermissionHint": "Allow notifications to receive your reminders.",
   "fullScreenPermissionHint": "Full-screen reminders and alarms need a permission to show over the lock screen.",
-  "remindersSentinel": "Open TimeFix to schedule your next reminders."
+  "remindersSentinel": "Open TimeFix to schedule your next reminders.",
+  "repeatSeries": "Part of a series"
 }

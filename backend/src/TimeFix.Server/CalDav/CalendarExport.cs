@@ -4,8 +4,7 @@ namespace TimeFix.Server.CalDav;
 
 /// <summary>
 /// Joins the objects of a calendar into one .ics file, piece by piece. Each
-/// time zone is written once, before the first event that uses it, and added
-/// when the program that wrote the event left it out.
+/// time zone is written once, before the first event that uses it.
 /// </summary>
 public sealed class CalendarExport(string calendarName, int firstYear, int currentYear)
 {
@@ -22,18 +21,17 @@ public sealed class CalendarExport(string calendarName, int firstYear, int curre
     {
         var calendar = IcsComponent.Parse(data);
         var sb = new StringBuilder();
-        foreach (var zone in calendar.Components.Where(c => c.Name == "VTIMEZONE"))
-        {
-            if (_zones.Add(zone.Property("TZID")?.Value.Trim() ?? "")) zone.WriteTo(sb);
-        }
         var components = calendar.Components.Where(c => c.Name != "VTIMEZONE").ToList();
-        foreach (var tzid in components.SelectMany(TimeZoneIds).Distinct())
+        foreach (var tzid in components.SelectMany(TimeZoneIds).Distinct().Where(id => !_zones.Contains(id)))
         {
-            if (!_zones.Contains(tzid) && IcsZones.Find(tzid) is { } zone)
-            {
-                VTimeZoneBuilder.Build(tzid, zone, firstYear, currentYear).WriteTo(sb);
-                _zones.Add(tzid);
-            }
+            // The definition that comes with an event may only be right for the
+            // years of this event: it is only used for an unknown zone.
+            var definition = IcsZones.Find(tzid) is { } zone
+                ? VTimeZoneBuilder.Build(tzid, zone, firstYear, currentYear)
+                : calendar.Components.Find(c => c.Name == "VTIMEZONE" && c.Property("TZID")?.Value.Trim() == tzid.Trim());
+            if (definition is null) continue;
+            definition.WriteTo(sb);
+            _zones.Add(tzid);
         }
         foreach (var c in components) c.WriteTo(sb);
         return sb.ToString();

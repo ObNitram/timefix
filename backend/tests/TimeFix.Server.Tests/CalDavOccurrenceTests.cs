@@ -110,6 +110,35 @@ public class CalDavOccurrenceTests : IDisposable
         Assert.Equal(24, Values(await ExpandAsync("many", "20261110T000000Z", "20261111T000000Z"), "DTSTART").Count);
     }
 
+    [Fact]
+    public async Task A_large_event_is_not_copied_a_thousand_times()
+    {
+        await PutAsync("photo", $"BEGIN:VEVENT\nUID:photo\nDTSTART:20260101T080000Z\nRRULE:FREQ=DAILY\nATTACH:{new string('x', 200_000)}\nEND:VEVENT");
+        Assert.Equal(31, Values(await ExpandAsync("photo", "20260101T000000Z", "20260201T000000Z"), "DTSTART").Count);
+        Assert.Single(Values(await ExpandAsync("photo", "20260101T000000Z", "20290101T000000Z"), "RRULE"));
+    }
+
+    [Theory]
+    [InlineData("America/Vancouver", "160000")] // no winter time since 2026
+    [InlineData("America/Edmonton", "150000")]
+    [InlineData("Europe/Paris", "080000")]
+    public async Task Zones_follow_the_current_law(string tzid, string utc)
+    {
+        await PutAsync("law", $"BEGIN:VEVENT\nUID:law\nDTSTART;TZID={tzid}:20270115T090000\nEND:VEVENT");
+        Assert.Contains($"DTSTART:20270115T{utc}Z", await ExpandAsync("law", "20270101T000000Z", "20270201T000000Z"));
+    }
+
+    [Theory]
+    [InlineData("VALUE=DATE:20260101", "99991231", "VALUE=DATE:20270101")]
+    [InlineData("TZID=Pacific/Honolulu:20260101T090000", "99991231T235959Z", "20270101T190000Z")]
+    [InlineData("TZID=Pacific/Auckland:20260101T090000", "99991231T235959Z", "20261231T200000Z")]
+    public async Task A_series_may_end_on_the_last_day_that_exists(string start, string until, string next)
+    {
+        await PutAsync("never", $"BEGIN:VEVENT\nUID:never\nDTSTART;{start}\nRRULE:FREQ=YEARLY;UNTIL={until}\nEND:VEVENT");
+        Assert.Equal([$"DTSTART{(next[0] == 'V' ? ';' : ':')}{next}"],
+            Values(await ExpandAsync("never", "20261215T000000Z", "20270115T000000Z"), "DTSTART"));
+    }
+
     [Theory]
     [InlineData("Romance Standard Time")]
     [InlineData("/citadel.org/20210210_1/Europe/Paris")]
@@ -190,6 +219,19 @@ public class CalDavOccurrenceTests : IDisposable
     }
 
     [Theory]
+    // The zone is unknown: 14 hours of margin on each side.
+    [InlineData("DTSTART;TZID=Custom/Nowhere:20261110T140000\nDURATION:PT1H", "20261110T000000Z/20261111T050000Z")]
+    // The rule means nothing: anything after the first event.
+    [InlineData("DTSTART:20261110T140000Z\nDURATION:PT1H\nRRULE:FREQ=SOMETIMES", "20261110T140000Z/20261112T000000Z")]
+    [InlineData("DTSTART:20200101T140000Z\nDURATION:PT1H\nRRULE:FREQ=SECONDLY", "20261109T000000Z/20261112T000000Z")]
+    public async Task Hours_that_cannot_be_computed_are_not_announced_as_free(string lines, string expected)
+    {
+        await PutAsync("odd", $"BEGIN:VEVENT\nUID:odd\n{lines}\nEND:VEVENT");
+        var r = await _admin.ReportAsync(Cal, "c:free-busy-query", "<c:time-range start=\"20261109T000000Z\" end=\"20261112T000000Z\"/>");
+        Assert.Contains($"FREEBUSY;FBTYPE=BUSY-TENTATIVE:{expected}\r\n", await r.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("<c:time-range start=\"20261110T000000Z\"/>")]
     public async Task Free_busy_needs_a_complete_range(string content) =>
@@ -200,7 +242,17 @@ public class CalDavOccurrenceTests : IDisposable
     [Fact]
     public async Task The_export_describes_each_time_zone_once()
     {
-        await PutAsync("a", "BEGIN:VEVENT\nUID:a\nDTSTART;TZID=Europe/Paris:20260710T090000\nEND:VEVENT");
+        // This definition is only right until October 2026.
+        await PutAsync("a", """
+            BEGIN:VTIMEZONE
+            TZID:Europe/Paris
+            BEGIN:DAYLIGHT
+            DTSTART:20260329T020000
+            TZOFFSETFROM:+0100
+            TZOFFSETTO:+0200
+            END:DAYLIGHT
+            END:VTIMEZONE
+            """, "BEGIN:VEVENT\nUID:a\nDTSTART;TZID=Europe/Paris:20260710T090000\nEND:VEVENT");
         await PutAsync("b", "BEGIN:VEVENT\nUID:b\nDTSTART;TZID=Europe/Paris:20261110T090000\nEND:VEVENT");
         await PutAsync("c", "BEGIN:VTIMEZONE\nTZID:Mine\nX-LIC-LOCATION:Asia/Tokyo\nEND:VTIMEZONE",
             "BEGIN:VEVENT\nUID:c\nDTSTART;TZID=Mine:20261110T090000\nEND:VEVENT");

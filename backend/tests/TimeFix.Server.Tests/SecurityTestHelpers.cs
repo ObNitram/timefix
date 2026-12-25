@@ -7,7 +7,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Logging;
 using TimeFix.Server.Data;
 
@@ -19,8 +21,19 @@ public sealed class ManualTime : TimeProvider
     private DateTimeOffset _now = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
 
     public override DateTimeOffset GetUtcNow() => _now;
+    public override long GetTimestamp() => _now.Ticks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
     public void Advance(TimeSpan delay) => _now += delay;
+
+#pragma warning disable CS0618 // The memory cache has no other way to take a clock.
+    public MemoryCacheOptions CacheOptions() => new() { Clock = new Clock(this), ExpirationScanFrequency = TimeSpan.Zero };
+
+    private sealed class Clock(ManualTime time) : ISystemClock
+    {
+        public DateTimeOffset UtcNow => time.GetUtcNow();
+    }
+#pragma warning restore CS0618
 }
 
 /// <summary>The real password hasher, counting how many passwords are checked.</summary>

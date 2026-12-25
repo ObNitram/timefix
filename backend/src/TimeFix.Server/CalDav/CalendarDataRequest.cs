@@ -11,6 +11,9 @@ public sealed class CalendarDataRequest
 {
     private const int MaxOccurrences = 5000;
 
+    /// <summary>Each occurrence is a copy of the event: its text, or a photo, counts as many times.</summary>
+    private const int MaxExpandedLength = 10_000_000;
+
     private static readonly string[] RecurrenceProperties = ["RRULE", "RDATE", "EXDATE", "EXRULE"];
     private static readonly string[] EndProperties = ["DTEND", "DUE", "DURATION"];
 
@@ -45,6 +48,7 @@ public sealed class CalendarDataRequest
         try
         {
             var calendar = IcsComponent.Parse(data);
+            budget.Start();
             var finder = new OccurrenceFinder(calendar, floating, budget);
             if (_expand is { } expand) calendar = Expand(calendar, finder, expand);
             else if (_limit is { } limit) calendar = Limit(calendar, finder, limit);
@@ -57,6 +61,10 @@ public sealed class CalendarDataRequest
             logger.LogInformation("Sending a calendar object as it is stored: {Message}", e.Message);
             return data;
         }
+        finally
+        {
+            budget.Stop();
+        }
     }
 
     /// <summary>
@@ -67,6 +75,7 @@ public sealed class CalendarDataRequest
     {
         var result = new IcsComponent(calendar.Name);
         result.Properties.AddRange(calendar.Properties);
+        long length = 0;
         foreach (var c in calendar.Components.Where(c => c.Name != "VTIMEZONE"))
         {
             if (!c.Has("DTSTART"))
@@ -76,13 +85,12 @@ public sealed class CalendarDataRequest
             }
             if (c.Has("EXRULE") || c.Property("RECURRENCE-ID")?.Parameter("RANGE") is not null)
                 throw new RecurrenceNotSupportedException("EXRULE and RANGE cannot be expanded");
-            foreach (var name in new[] { "DTSTART", "DTEND", "DUE", "RECURRENCE-ID" })
-            {
-                if (c.Property(name) is { } p && p.Parameter("TZID") is { } tzid && finder.Zones.Resolve(tzid) is null)
-                    throw new RecurrenceNotSupportedException($"Unknown time zone '{tzid}'");
-            }
+            if (finder.Zones.FindUnknown(c) is { } tzid)
+                throw new RecurrenceNotSupportedException($"Unknown time zone '{tzid}'");
             var occurrences = finder.Find(c, range.From, range.To).Take(MaxOccurrences + 1).OrderBy(o => o.Start.Ms).ToList();
-            if (occurrences.Count > MaxOccurrences) throw new RecurrenceNotSupportedException("Too many occurrences");
+            length += (long)occurrences.Count * c.Length;
+            if (occurrences.Count > MaxOccurrences || length > MaxExpandedLength)
+                throw new RecurrenceNotSupportedException("Too many occurrences");
             result.Components.AddRange(occurrences.Select(o => Occurrence(c, o)));
         }
         return result;

@@ -6,14 +6,15 @@ namespace TimeFix.Server.CalDav;
 
 /// <summary>
 /// Collects the busy periods of a calendar for a free-busy-query (RFC 4791
-/// §7.10). Nothing but the times leaves the server.
+/// §7.10). Nothing but the times leaves the server. Hours that may be busy, for
+/// example in an unknown time zone, are tentative: they must not look free.
 /// </summary>
 public sealed class FreeBusy(TimeRange range)
 {
     private readonly List<(long From, long To)> _busy = [];
     private readonly List<(long From, long To)> _tentative = [];
 
-    /// <exception cref="RecurrenceNotSupportedException"/>
+    /// <exception cref="RecurrenceNotSupportedException">The time budget is spent.</exception>
     public void Add(IcsComponent calendar, DateTimeZone? floating, RecurrenceBudget budget)
     {
         var finder = new OccurrenceFinder(calendar, floating, budget);
@@ -21,13 +22,25 @@ public sealed class FreeBusy(TimeRange range)
         {
             var status = c.Property("STATUS")?.Value.Trim().ToUpperInvariant();
             if (status == "CANCELLED" || c.Property("TRANSP")?.Value.Trim().ToUpperInvariant() == "TRANSPARENT") continue;
-            var periods = status == "TENTATIVE" ? _tentative : _busy;
-            foreach (var o in finder.Find(c, range.From, range.To))
+            var isCertain = finder.Zones.FindUnknown(c) is null;
+            var periods = status == "TENTATIVE" || !isCertain ? _tentative : _busy;
+            try
             {
-                var (from, to) = (Math.Max(o.Start.Ms, range.From), Math.Min(o.End.Ms, range.To));
-                if (from < to) periods.Add((from, to));
+                foreach (var o in finder.Find(c, range.From, range.To))
+                    Add(periods, isCertain ? o.Start.Ms : o.Start.EarliestMs, isCertain ? o.End.Ms : o.End.LatestMs);
+            }
+            catch (RecurrenceNotSupportedException) when (!budget.IsSpent)
+            {
+                // The series may be anywhere after its first event.
+                Add(_tentative, finder.Zones.Time(c.Property("DTSTART"))?.EarliestMs ?? range.From, range.To);
             }
         }
+    }
+
+    private void Add(List<(long From, long To)> periods, long from, long to)
+    {
+        (from, to) = (Math.Max(from, range.From), Math.Min(to, range.To));
+        if (from < to) periods.Add((from, to));
     }
 
     public string ToCalendar(DateTime now)

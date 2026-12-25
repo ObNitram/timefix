@@ -36,6 +36,15 @@ public class CalDavFilterTests : IDisposable
     private static string Range(string start, string end) => $"<c:time-range start=\"{start}\" end=\"{end}\"/>";
 
     [Fact]
+    public async Task An_event_is_found_where_it_was_moved()
+    {
+        await _admin.PutEventAsync(Cal + "a.ics", Event("a", "20260110T100000Z", "20260110T110000Z"));
+        await _admin.PutEventAsync(Cal + "a.ics", Event("a", "20260610T100000Z", "20260610T110000Z"));
+        Assert.Equal([], await FindAsync(Range("20260110T000000Z", "20260111T000000Z")));
+        Assert.Equal(["a"], await FindAsync(Range("20260610T000000Z", "20260611T000000Z")));
+    }
+
+    [Fact]
     public async Task Text_of_properties()
     {
         await EventAsync("lunch", "DTSTART:20261110T120000Z\nSUMMARY:Déjeuner\\, Équipe Bleue\nLOCATION:Paris");

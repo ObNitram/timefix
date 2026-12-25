@@ -48,6 +48,9 @@ public sealed class IcsComponent(string name)
     public IcsProperty? Property(string name) => Properties.FirstOrDefault(p => p.Name == name);
     public bool Has(string name) => Property(name) is not null;
 
+    /// <summary>Number of characters, without the folding of long lines.</summary>
+    public int Length => Properties.Sum(p => p.Line.Length + 2) + Components.Sum(c => c.Length);
+
     /// <summary>Parses a resource made of exactly one VCALENDAR.</summary>
     public static IcsComponent Parse(string data)
     {

@@ -123,6 +123,11 @@ public sealed class IcsZones(IcsComponent? calendar, DateTimeZone? floating)
         return _resolved[tzid] = zone;
     }
 
+    /// <summary>First TZID of the dates of a component that is not a known zone, or null.</summary>
+    public string? FindUnknown(IcsComponent component) => component.Properties
+        .Where(p => p.Name is "DTSTART" or "DTEND" or "DUE" or "RECURRENCE-ID" or "RDATE" or "EXDATE")
+        .Select(p => p.Parameter("TZID")).FirstOrDefault(tzid => tzid is not null && Resolve(tzid) is null);
+
     /// <summary>
     /// Zone of an IANA name, of a Windows name, or of a name with a vendor
     /// prefix such as "/freeassociation.sourceforge.net/Europe/Paris".

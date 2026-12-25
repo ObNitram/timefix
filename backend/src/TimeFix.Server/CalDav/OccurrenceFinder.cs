@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Ical.Net;
 using Ical.Net.DataTypes;
@@ -13,13 +12,24 @@ namespace TimeFix.Server.CalDav;
 /// </summary>
 public class RecurrenceNotSupportedException(string message, Exception? inner = null) : Exception(message, inner);
 
-/// <summary>Time one request may spend on recurrences, over all its objects.</summary>
-public sealed class RecurrenceBudget
+/// <summary>
+/// Time one request may spend on recurrences, over all its objects. It only runs
+/// between <see cref="Start"/> and <see cref="Stop"/>: a client with a slow
+/// connection must get the same answer as the others.
+/// </summary>
+public sealed class RecurrenceBudget(TimeProvider time)
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
-    private readonly Stopwatch _elapsed = Stopwatch.StartNew();
+    private TimeSpan _before;
+    private long? _start;
 
-    public bool IsSpent => _elapsed.Elapsed > Limit;
+    public bool IsSpent => Elapsed > Limit;
+
+    private TimeSpan Elapsed => _start is { } start ? _before + time.GetElapsedTime(start) : _before;
+
+    public void Start() => _start = time.GetTimestamp();
+
+    public void Stop() => (_before, _start) = (Elapsed, null);
 }
 
 /// <summary>
@@ -156,9 +166,10 @@ public sealed partial class OccurrenceFinder(IcsComponent calendar, DateTimeZone
         var until = IcsTime.Parse(m.Groups[1].Value.Trim(), start.Zone) ??
                     throw new RecurrenceNotSupportedException("Invalid UNTIL");
         // UNTIL is in UTC, the evaluator is not. A date means that whole day.
-        var wall = until.IsDate ? until.Wall.AddDays(1).AddSeconds(-1)
+        // "Never" is sometimes written as the last day that exists.
+        var wall = until.IsDate ? until.Wall.AddSeconds(86_399)
             : until.Zone is null || start.Zone is null ? until.Wall
-            : Instant.FromUnixTimeMilliseconds(until.Ms).InZone(start.Zone).ToDateTimeUnspecified();
+            : LocalDateTime.FromDateTime(Wall(until.Ms)).InUtc().WithZone(start.Zone).ToDateTimeUnspecified();
         rule.Until = new CalDateTime(wall < MaxWall ? wall : MaxWall, null, !start.IsDate);
         return rule;
     }

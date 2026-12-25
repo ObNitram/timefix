@@ -157,6 +157,16 @@ public class CalDavPropertyTests : IDisposable
     }
 
     [Fact]
+    public async Task Depth_says_whether_the_content_of_a_collection_is_sent()
+    {
+        await _admin.PutEventAsync(Cal + "a.ics", Simple("a"));
+        Assert.Equal([Home], (await _admin.PropfindAsync(Home, "<d:resourcetype/>")).Hrefs());
+        Assert.Equal([Home, Cal], (await _admin.PropfindAsync(Home, "<d:resourcetype/>", depth: "1")).Hrefs());
+        Assert.Equal([Cal], (await _admin.PropfindAsync(Cal, "<d:resourcetype/>")).Hrefs());
+        Assert.Equal([Cal, Cal + "a.ics"], (await _admin.PropfindAsync(Cal, "<d:resourcetype/>", depth: "1")).Hrefs());
+    }
+
+    [Fact]
     public async Task The_length_of_an_object_is_in_bytes()
     {
         var ics = Simple("len", "Été 🎉");
@@ -240,7 +250,9 @@ public class CalDavPropertyTests : IDisposable
         var hrefs = string.Concat(Enumerable.Range(0, 5001).Select(i => $"<d:href>{Cal}{i}.ics</d:href>"));
         await Bad(_admin.ReportAsync(Cal, "c:calendar-multiget", $"<d:prop><d:getetag/></d:prop>{hrefs}"));
         await Bad(_admin.SendAsync("PROPFIND", Cal, $"<a>{new string('x', 1024 * 1024)}</a>"));
-        await Bad(_admin.SendAsync("PROPFIND", Cal, "<!DOCTYPE a [<!ENTITY b \"c\">]><a>&b;</a>"));
+        const string propfind = "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/></d:prop></d:propfind>";
+        Assert.Equal(207, (int)(await _admin.SendAsync("PROPFIND", Cal, propfind)).StatusCode);
+        await Bad(_admin.SendAsync("PROPFIND", Cal, "<!DOCTYPE d:propfind [<!ENTITY b \"c\">]>" + propfind));
         await Bad(_admin.SendAsync("PROPFIND", Cal, "not xml"));
     }
 

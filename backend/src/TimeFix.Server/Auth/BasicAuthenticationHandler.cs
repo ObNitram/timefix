@@ -20,7 +20,8 @@ public class BasicAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    LoginService logins)
+    LoginService logins,
+    LoginThrottle throttle)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "Basic";
@@ -59,7 +60,11 @@ public class BasicAuthenticationHandler(
         var (user, retryAfter) = await logins.SignInAsync(client, username, password);
         if (retryAfter is { } delay)
         {
-            Logger.LogWarning("Too many wrong passwords from {Client}, last account tried: '{Username}'.", client, username);
+            if (throttle.ShouldReport(client))
+            {
+                Logger.LogWarning(
+                    "Too many wrong passwords from {Client}, last account tried: '{Username}'.", client, username);
+            }
             return AuthenticateResult.Fail(new TooManyFailuresException(delay));
         }
         if (user is null) return AuthenticateResult.Fail("Invalid credentials");

@@ -27,10 +27,11 @@ public record LoginResult(User? User, TimeSpan? RetryAfter = null);
 public sealed class CheckedPasswords(IMemoryCache cache)
 {
     /// <summary>
-    /// Longer than the usual 15 minutes between two background syncs, so that a
-    /// device that is in use stays signed in while its account is locked.
+    /// Well above the time between two background syncs, 30 minutes or more with
+    /// the TimeFix application, so that a device that is in use stays signed in
+    /// while its account is locked.
     /// </summary>
-    private static readonly TimeSpan RightFor = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan RightFor = TimeSpan.FromHours(2);
 
     public record Entry(string? StoredHash, bool IsRight);
 

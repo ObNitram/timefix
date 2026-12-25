@@ -20,7 +20,8 @@ namespace TimeFix.Server.CalDav;
 /// This file finds the resources and dispatches the requests; the others hold
 /// the properties, the collections, the objects and the reports.
 /// </summary>
-public partial class CalDavHandler(TimeFixDbContext db, ILogger<CalDavHandler> logger, IOptions<CalDavOptions> options)
+public partial class CalDavHandler(
+    TimeFixDbContext db, ILogger<CalDavHandler> logger, IOptions<CalDavOptions> options, TimeProvider time)
 {
     public static readonly string[] Methods =
         ["PROPFIND", "PROPPATCH", "MKCALENDAR", "REPORT", "GET", "HEAD", "PUT", "DELETE", "COPY", "MOVE"];

@@ -67,6 +67,9 @@ public static class DatabaseSetup
             {
                 if (db.Database.IsSqlite())
                 {
+                    // Readers and writers do not block each other in this mode.
+                    // EF Core only sets it on a file that does not exist yet.
+                    await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = 'wal'");
                     // Most starts have nothing to migrate: they must not take
                     // the lock, which a kill would leave behind.
                     if (!(await db.Database.GetPendingMigrationsAsync()).Any()) return;
@@ -83,6 +86,7 @@ public static class DatabaseSetup
             }
         }
     }
+
     /// <summary>
     /// With SQLite, the migration lock is a row in a table. A server killed
     /// during a migration leaves it there and the next ones would wait for it

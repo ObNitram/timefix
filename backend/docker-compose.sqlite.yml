@@ -7,6 +7,8 @@ services:
     build: .
     image: timefix-server
     restart: unless-stopped
+    logging:
+      driver: local # deletes its oldest lines, unlike the default one
     environment:
       Database__Provider: Sqlite
       Database__ConnectionString: "Data Source=/data/timefix.db"

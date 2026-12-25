@@ -123,6 +123,14 @@ public class ReverseProxyTests : IDisposable
         var me = await admin.GetFromJsonAsync<Api.MeDto>("/agenda/api/me");
         Assert.Equal("/agenda/dav/calendars/admin/", me!.CalendarHomeUrl);
         Assert.Equal(207, (int)(await admin.SendAsync("PROPFIND", me.CalendarHomeUrl)).StatusCode);
+
+        // The user only knows the address of the site: it must lead to the calendars.
+        foreach (var address in new[] { "/agenda", "/agenda/", "/agenda/.well-known/caldav" })
+        {
+            var found = await admin.SendAsync("PROPFIND", address);
+            Assert.Equal(HttpStatusCode.MovedPermanently, found.StatusCode);
+            Assert.Equal("/agenda/dav/", found.Headers.Location!.OriginalString);
+        }
     }
 
     [Theory]

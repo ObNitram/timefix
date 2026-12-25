@@ -41,8 +41,9 @@ la machine elle-même (`127.0.0.1`).
 
 ### Avec le proxy fourni
 
-Il faut un nom de domaine qui pointe vers la machine, et les ports 80 et 443
-ouverts. Dans `.env`, ajouter `docker-compose.https.yml` et le nom de domaine :
+Il faut un nom de domaine qui pointe vers la machine, les ports 80 et 443
+ouverts, et Docker 27 avec Compose 2.32 ou plus récents. Dans `.env`, ajouter
+`docker-compose.https.yml` et le nom de domaine :
 
 ```
 COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
@@ -51,6 +52,10 @@ TIMEFIX_DOMAIN=cal.exemple.fr
 
 Puis lancer `docker compose up -d`. Caddy obtient et renouvelle le certificat,
 il n'y a rien d'autre à régler. (Sous Windows, séparer les fichiers par `;`.)
+
+Si Docker refuse de créer le réseau IPv6 (version plus ancienne, ou machine sans
+IPv6), ajouter `TIMEFIX_IPV6=false`. Tous les clients en IPv6 partagent alors les
+mêmes limites d'essais de mots de passe.
 
 ### Avec un autre reverse proxy
 
@@ -92,8 +97,9 @@ ports ouverts par Docker.
 
 ## Connecter l'application
 
-**Ajouter un calendrier → Compte CalDAV**, avec l'adresse du serveur
-(`https://cal.exemple.fr`), l'identifiant et le mot de passe.
+**Ajouter un calendrier → Serveur TimeFix ou CalDAV**, avec l'adresse du serveur
+(`https://cal.exemple.fr`, ou `https://exemple.fr/agenda` sous un sous-chemin),
+l'identifiant et le mot de passe.
 
 ## Gestion des comptes
 
@@ -184,14 +190,18 @@ docker compose exec db psql -U timefix -c '\password'
 
 Après 10 mots de passe différents refusés en 5 minutes pour un compte, ce compte
 est bloqué pour ce client jusqu'à la fin des 5 minutes (code `429`). Les autres
-comptes et les autres clients ne sont pas concernés, et un appareil déjà connecté
-continue de fonctionner. Un client qui échoue 100 fois, tous comptes confondus,
-ne peut plus essayer de comptes jamais utilisés depuis son adresse. Un client est
-une adresse IPv4 ou un réseau IPv6 (`/64`). Le journal du serveur indique son adresse.
+comptes et les autres clients ne sont pas concernés, et un appareil qui s'est
+connecté dans les deux dernières heures continue de fonctionner. Un client qui
+échoue 100 fois, tous comptes confondus, ne peut plus essayer de comptes jamais
+utilisés depuis son adresse. Un client est une adresse IPv4 ou un réseau IPv6
+(`/64`). Le journal du serveur indique son adresse, une seule fois par période de
+5 minutes.
 
 ## Mise à jour
 
-Les migrations de la base sont appliquées automatiquement au démarrage.
+Les migrations de la base sont appliquées automatiquement au démarrage. Si le
+fichier `.env` date d'avant l'ajout de `COMPOSE_FILE`, lire d'abord la partie
+suivante.
 
 ```bash
 git pull
@@ -201,9 +211,32 @@ docker compose up -d
 ```
 
 À faire de temps en temps, même sans nouvelle version de TimeFix : ces commandes
-récupèrent aussi les correctifs de sécurité de .NET et de Caddy. Ne pas changer la version majeure de
-PostgreSQL (17) dans le compose : ses données ne sont pas compatibles d'une
-version majeure à l'autre.
+récupèrent aussi les correctifs de sécurité de .NET et de Caddy. Ne pas changer
+la version majeure de PostgreSQL (17) dans le compose : ses données ne sont pas
+compatibles d'une version majeure à l'autre.
+
+Les règles d'heure de chaque pays viennent de la bibliothèque NodaTime. Quand un
+pays en change, mettre sa dernière version dans
+`src/TimeFix.Server/TimeFix.Server.csproj`, puis reconstruire l'image.
+
+### Installation sans `COMPOSE_FILE` dans `.env`
+
+Avant `docker compose up -d`, ajouter dans `.env` le fichier avec lequel le
+serveur a été créé :
+
+* `COMPOSE_FILE=docker-compose.sqlite.yml` s'il était lancé avec
+  `docker compose -f docker-compose.sqlite.yml up -d` ;
+* `COMPOSE_FILE=docker-compose.yml` sinon (PostgreSQL).
+
+Avec le mauvais fichier, le serveur démarre sur une base **vide**, et les
+téléphones retirent alors tous leurs événements. Les données restent dans leur
+volume Docker : corriger la ligne et relancer `docker compose up -d` les fait
+revenir.
+
+Le port 8080 n'est plus ouvert que sur la machine elle-même. Si des téléphones ou
+un proxy installé sur une autre machine s'y connectent directement, ajouter
+`TIMEFIX_BIND=0.0.0.0`, ou l'adresse locale de la machine (voir
+[HTTPS](#https)).
 
 ## Configuration
 
@@ -232,7 +265,7 @@ fichiers Docker Compose donnent les plus utiles sous un nom plus simple, voir
 
 | URL | Ressource |
 |---|---|
-| `/.well-known/caldav` | Redirection vers `/dav/` (découverte, RFC 6764) |
+| `/.well-known/caldav`, et `/` pour `PROPFIND` | Redirection vers `/dav/` (découverte, RFC 6764) |
 | `/dav/principals/{user}/` | Principal (`calendar-home-set`) |
 | `/dav/calendars/{user}/` | Liste des calendriers |
 | `/dav/calendars/{user}/{calendrier}/` | Calendrier (un `GET` exporte un seul fichier `.ics`) |
@@ -264,12 +297,14 @@ calendrier : si deux appareils modifient en même temps la même version d'un
   `limit` si le client le demande. Les suppressions sont conservées un an. Un
   jeton plus ancien, ou plus récent que la sauvegarde qui vient d'être restaurée,
   est refusé (`valid-sync-token`) et le client retélécharge le calendrier.
-* `free-busy-query` : les heures occupées d'un calendrier, sans aucun détail.
+* `free-busy-query` : les heures occupées d'un calendrier, sans aucun détail. Ce
+  qui ne peut pas être calculé (fuseau inconnu, règle de répétition non valide)
+  est annoncé largement, comme « occupé, à confirmer » (`BUSY-TENTATIVE`).
 
 `calendar-data` accepte `expand` (les occurrences d'une série, en UTC),
 `limit-recurrence-set` et le choix des composants et propriétés. Une série
-impossible à développer (fuseau inconnu, plus de 5000 occurrences…) est envoyée
-entière.
+impossible à développer (fuseau inconnu, plus de 5000 occurrences ou de 10 Mo…)
+est envoyée entière.
 
 ### Ce que le serveur modifie ou refuse
 
@@ -298,6 +333,8 @@ entière.
   (`calendar-timezone`). Sans fuseau connu, la recherche est large de ±14 h : elle
   peut renvoyer quelques événements en trop, jamais en moins. Il en va de même
   pour une règle de répétition impossible à calculer.
+* Un fuseau est reconnu à son nom (IANA ou Windows). La définition `VTIMEZONE`
+  jointe à un événement est gardée, mais pas interprétée.
 
 ## Développement
 

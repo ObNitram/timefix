@@ -36,6 +36,7 @@ public sealed class LoginThrottle(TimeProvider time)
         public DateTimeOffset Start;
         public int Failures;
         public int Refusals;
+        public bool IsReported;
         public DateTimeOffset? LastSuccess;
     }
 
@@ -76,11 +77,11 @@ public sealed class LoginThrottle(TimeProvider time)
                 account.Refusals++;
                 return Remaining(account, now);
             }
-            if (!_clients.TryGetValue(client, out var total)) _clients[client] = total = new Counter { Start = now };
+            var total = Total(client, now);
             // Guesses on other names do not concern the owner of an account that
             // was already used from this address.
             var known = account?.LastSuccess is { } success && now - success < KnownFor;
-            if (Current(total, now).Failures >= MaxFailuresPerClient && !known) return Remaining(total, now);
+            if (total.Failures >= MaxFailuresPerClient && !known) return Remaining(total, now);
 
             if (account is null) _accounts[(client, username)] = account = new Counter { Start = now };
             account.Failures++;
@@ -119,6 +120,26 @@ public sealed class LoginThrottle(TimeProvider time)
         }
     }
 
+    /// <summary>
+    /// True the first time for each client and window: a blocked client that goes
+    /// on must not fill the disk with the log of its requests.
+    /// </summary>
+    public bool ShouldReport(string client)
+    {
+        lock (_lock)
+        {
+            var total = Total(client, time.GetUtcNow());
+            if (total.IsReported) return false;
+            return total.IsReported = true;
+        }
+    }
+
+    private Counter Total(string client, DateTimeOffset now)
+    {
+        if (!_clients.TryGetValue(client, out var total)) _clients[client] = total = new Counter { Start = now };
+        return Current(total, now);
+    }
+
     private void GiveBack(string client)
     {
         if (_clients.TryGetValue(client, out var total) && total.Failures > 0) total.Failures--;
@@ -133,6 +154,7 @@ public sealed class LoginThrottle(TimeProvider time)
         if (now - counter.Start < Window) return counter;
         counter.Start = now;
         counter.Failures = counter.Refusals = 0;
+        counter.IsReported = false;
         return counter;
     }
 

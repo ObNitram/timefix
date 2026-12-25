@@ -366,7 +366,8 @@ void main() {
   testWidgets('switching an event to all-day converts its reminders, and back', (tester) async {
     await phone(tester);
     final repo = await seededRepository();
-    final start = DateTime.now().add(const Duration(days: 1));
+    // At a fixed hour: an event that crosses midnight is shown with another title.
+    final start = addDays(dateOnly(DateTime.now()), 1).add(const Duration(hours: 10));
     await repo.upsertEvent(CalendarEvent(
       id: 'conv',
       calendarId: 'local:default',

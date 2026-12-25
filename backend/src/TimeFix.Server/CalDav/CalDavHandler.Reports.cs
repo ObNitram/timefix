@@ -97,12 +97,17 @@ public partial class CalDavHandler
         try
         {
             var calendar = IcsComponent.Parse(r.Object!.Data!);
+            _recurrences.Start();
             return filter.Matches(calendar, new OccurrenceFinder(calendar, floating, _recurrences));
         }
         catch (Exception e)
         {
             logger.LogWarning(e, "Cannot evaluate a filter on {Href}", r.Href);
             return false;
+        }
+        finally
+        {
+            _recurrences.Stop();
         }
     }
 
@@ -159,13 +164,19 @@ public partial class CalDavHandler
             if (r.Object is null) continue;
             try
             {
-                result.Add(IcsComponent.Parse(r.Object.Data!), zone, _recurrences);
+                var calendar = IcsComponent.Parse(r.Object.Data!);
+                _recurrences.Start();
+                result.Add(calendar, zone, _recurrences);
             }
             catch (Exception e)
             {
                 // Without the time to read the others, busy hours would be announced as free.
                 if (_recurrences.IsSpent) throw new DavException(507, Ns.Dav + "number-of-matches-within-limits");
                 logger.LogWarning(e, "Left {Href} out of the busy times", r.Href);
+            }
+            finally
+            {
+                _recurrences.Stop();
             }
         }
         ctx.Response.ContentType = "text/calendar; charset=utf-8";

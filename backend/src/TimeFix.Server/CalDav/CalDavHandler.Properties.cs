@@ -133,7 +133,7 @@ public partial class CalDavHandler
         return null;
     }
 
-    private readonly RecurrenceBudget _recurrences = new();
+    private readonly RecurrenceBudget _recurrences = new(time);
 
     private static string CTagValue(Calendar c) => $"ctag-{c.Id}-{c.CTag}";
     private static string CalendarEtag(Calendar c) => $"\"{CTagValue(c)}\"";

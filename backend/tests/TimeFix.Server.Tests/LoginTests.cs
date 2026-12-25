@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using TimeFix.Server.Auth;
 using TimeFix.Server.Data;
 
@@ -20,6 +22,7 @@ public class LoginTests : IDisposable
     private readonly WebApplicationFactory<Program> _server;
     private readonly ManualTime _time = new();
     private readonly CountingHasher _hasher = new();
+    private readonly LogCollector _log = new();
 
     public LoginTests()
     {
@@ -27,6 +30,8 @@ public class LoginTests : IDisposable
         {
             s.AddSingleton<TimeProvider>(_time);
             s.AddSingleton<IPasswordHasher<User>>(_hasher);
+            s.AddSingleton<IMemoryCache>(new MemoryCache(_time.CacheOptions()));
+            s.AddSingleton<ILoggerProvider>(_log);
         });
         // Several first requests in parallel would start several servers.
         _ = _server.Server;
@@ -112,6 +117,30 @@ public class LoginTests : IDisposable
         Assert.Equal(checks, _hasher.Checks);
         _time.Advance(LoginThrottle.Window);
         Assert.Equal(HttpStatusCode.OK, await StatusAsync(Home, Admin, AdminPassword));
+    }
+
+    [Fact]
+    public async Task A_phone_that_only_syncs_in_the_background_is_already_signed_in()
+    {
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(Home, Admin, AdminPassword));
+        // Android runs the task every 30 minutes at best.
+        _time.Advance(TimeSpan.FromMinutes(75));
+        await GuessAsync(Home, Admin, LoginThrottle.MaxFailuresPerAccount);
+        Assert.Equal(HttpStatusCode.OK, await StatusAsync(Home, Admin, AdminPassword));
+    }
+
+    [Fact]
+    public async Task A_blocked_client_does_not_fill_the_log()
+    {
+        List<string> Messages() => _log.Entries.Select(e => e.Message).Where(m => m.Contains(Home) || m.Contains("Basic")).ToList();
+        await GuessAsync(Home, Admin, LoginThrottle.MaxFailuresPerAccount);
+        for (var i = 0; i < 20; i++) await StatusAsync(Home, Admin, $"more-{i}");
+        Assert.Contains($"from {Home}", Assert.Single(Messages()));
+
+        _time.Advance(LoginThrottle.Window);
+        await GuessAsync(Home, Admin, LoginThrottle.MaxFailuresPerAccount);
+        for (var i = 0; i < 20; i++) await StatusAsync(Home, Admin, $"more-{i}");
+        Assert.Equal(2, Messages().Count);
     }
 
     [Fact]

@@ -211,6 +211,9 @@ def run(main, state=None):
         adb('wait-for-device')
         screenshot('failure')
         print('\n'.join(filter(None, (label(n).strip() for n in nodes()))))
+        # Why the screen cannot be read, if nothing is above.
+        print(adb('exec-out', 'uiautomator', 'dump', '/dev/null', check=False)[-500:])
+        print(shell('dumpsys window | grep mCurrentFocus; dumpsys power | grep mWakefulness=', check=False))
         if state:
             print(state())
         sys.exit(1)

@@ -45,9 +45,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        apk: [old, new]
-        mode: [both, open]
-        n: [1, 2, 3]
+        apk: [new]
+        mode: [restart]
+        n: [1, 2, 3, 4, 5]
+        api: [36]
+        include:
+          - {apk: new, mode: open, n: 1, api: 31}
+          - {apk: new, mode: open, n: 2, api: 31}
+          - {apk: new, mode: restart, n: 6, api: 31}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -75,7 +80,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          image='system-images;android-31;google_apis;x86_64'
+          image='system-images;android-${{ matrix.api }};google_apis;x86_64'
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
           echo no | "$tools/avdmanager" create avd --name phone --device pixel_6 --package "$image"
@@ -84,4 +89,9 @@ jobs:
             -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
-      - run: python3 .github/scripts/diagnose.py apk/app-debug.apk 5080 screenshots ${{ matrix.mode }} 60
+      - if: matrix.mode == 'restart'
+        run: |
+          pip install --quiet pillow
+          python3 .github/scripts/diagnose_restart.py apk/app-debug.apk 5080 screenshots 14
+      - if: matrix.mode != 'restart'
+        run: python3 .github/scripts/diagnose.py apk/app-debug.apk 5080 screenshots ${{ matrix.mode }} 60

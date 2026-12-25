@@ -113,7 +113,7 @@ internal class WeekWidgetViews(private val context: Context, widgetId: Int, priv
             day.setOnClickPendingIntent(R.id.week_widget_item, taps.openDay(week.day(index)))
             place(day, box)
         }
-        for (bar in layout.bars) place(bar(bar.item, week.day(bar.item.first), bar.box), bar.box)
+        for (bar in layout.bars) place(bar(bar.item, week, bar.box), bar.box)
         placeMarks(layout.moreBars, '+', R.plurals.week_widget_more)
         placeMarks(layout.earlier, '↑', R.plurals.week_widget_earlier)
         for (block in layout.blocks) place(block(block, week.day(block.block.day)), block.box)
@@ -144,12 +144,12 @@ internal class WeekWidgetViews(private val context: Context, widgetId: Int, priv
         setOnClickPendingIntent(R.id.week_widget_text, taps.openDay(day))
     }
 
-    private fun bar(bar: DayBar, day: LocalDate, box: Rect) = views(R.layout.week_widget_block).apply {
-        event(bar.event, day)
+    private fun bar(bar: DayBar, week: Week, box: Rect) = views(R.layout.week_widget_block).apply {
+        event(bar.event, week.day(bar.first))
         // See week_widget_block.xml.
         val squareSides = (if (bar.before) 1 else 0) + (if (bar.after) 2 else 0)
         if (squareSides > 0) setInt(R.id.week_widget_item, "setImageLevel", squareSides)
-        setContentDescription(R.id.week_widget_item, texts.spokenEvent(bar.event, day, zone = null))
+        setContentDescription(R.id.week_widget_item, texts.spokenBar(bar, week, now.zone))
         title(bar.event, lines = 1, box)
     }
 
@@ -158,7 +158,7 @@ internal class WeekWidgetViews(private val context: Context, widgetId: Int, priv
         val layout = if (placed.hasTime) R.layout.week_widget_block_with_time else R.layout.week_widget_block
         return views(layout).apply {
             event(event, day)
-            setContentDescription(R.id.week_widget_item, texts.spokenEvent(event, day, now.zone))
+            setContentDescription(R.id.week_widget_item, texts.spokenBlock(event, now.zone))
             if (placed.lines == 0) setViewVisibility(R.id.week_widget_text, View.GONE)
             else title(event, placed.lines, placed.box)
             if (placed.hasTime) {

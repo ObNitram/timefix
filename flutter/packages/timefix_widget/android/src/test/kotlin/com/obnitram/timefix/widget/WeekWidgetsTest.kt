@@ -14,7 +14,6 @@ import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -152,7 +151,7 @@ class WeekWidgetsTest {
     }
 
     @Test
-    fun `an app that was stopped by force plans the next drawing again`() {
+    fun `an app that was stopped by force draws again, and plans the next time`() {
         val json = snapshotAround(today)
         val widgets = WeekWidgets(application)
         widgets.update(json)
@@ -161,15 +160,7 @@ class WeekWidgetsTest {
         addWidget(1)
         widgets.update(json)
         assertEquals(1, alarms.scheduledAlarms.size)
-    }
-
-    @Test
-    fun `the same snapshot costs nothing`() {
-        val json = snapshotAround(today)
-        assertTrue(store.save(json))
-        assertFalse(store.save(json))
-        assertTrue(store.save(json.replace("8,19", "7,19")))
-        assertNotNull(store.snapshot())
+        assertEquals(dayNumber(-2), firstDay())
     }
 
     @Test

@@ -13,7 +13,9 @@ final class WeekLayoutTests: XCTestCase {
       (0, 24, 432, 3, 0..<24),
       (8, 19, 900, nil, 4..<23),
       (8, 19, 2000, nil, 0..<24),
-      (8, 19, 10, 12, 11..<12),
+      (8, 19, 10, 12, 12..<13),
+      (8, 19, 10, 23, 18..<19),
+      (8, 19, 10, 3, 8..<9),
     ]
     for c in cases {
       let hours = visibleHours(from: c.from, to: c.to, height: c.height, minHour: 18, maxHour: 48, nowHour: c.now)
@@ -83,6 +85,29 @@ final class WeekLayoutTests: XCTestCase {
     XCTAssertEqual(layout.hiddenAfter, [1, 0, 1, 1, 1, 0, 0])
     let hidden = week.timed.filter { layout.frame(of: $0) == nil }.map(\.id)
     XCTAssertEqual(hidden, ["review", "lunch", "training", "party", "party", "run"])
+  }
+
+  func testAnEventCutByTheHoursKeepsItsTitle() throws {
+    func frames(_ times: [(from: Int, to: Int)]) throws -> [CGRect] {
+      let blocks = times.enumerated().map { index, time in
+        WeekSnapshot.Block(
+          id: "\(index)", title: "", start: 0, end: 0, color: 0, declined: nil, day: 2, from: time.from, to: time.to,
+          left: 0, width: 1)
+      }
+      let week = WeekSnapshot.Week(start: "2026-11-09", at: 0, hours: [8, 19], allDay: [], timed: blocks)
+      let layout = layout(week, CGSize(width: 338, height: 158), nowHour: 10)
+      XCTAssertEqual(layout.hours, 9..<14)
+      return try blocks.map { try XCTUnwrap(layout.frame(of: $0)) }
+    }
+    let half = try frames([(10 * 60, 10 * 60 + 30)])[0].height
+    // Only five minutes are visible.
+    let cut = try frames([(8 * 60, 9 * 60 + 5), (13 * 60 + 55, 15 * 60)])
+    XCTAssertEqual(cut[0].height, half, accuracy: 0.01)
+    XCTAssertEqual(cut[1].height, half, accuracy: 0.01)
+    // Never over the next event.
+    let near = try frames([(8 * 60, 9 * 60 + 5), (9 * 60 + 15, 10 * 60)])
+    XCTAssertLessThan(near[0].maxY, near[1].minY)
+    XCTAssertGreaterThan(near[0].height, 0)
   }
 
   /// The rows of the marks take some of the height only when there are some.

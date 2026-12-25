@@ -67,12 +67,13 @@ struct WeekTexts {
     Self.formatter(template, locale, calendar).string(from: date)
   }
 
-  /// "L" or "LUN", as in the app.
+  /// "L" or "Lun", as in the app.
   func weekday(_ date: Date, short: Bool) -> String {
     let index = calendar.component(.weekday, from: date) - 1
     let names: [String] =
       short ? longDay.veryShortStandaloneWeekdaySymbols : longDay.shortStandaloneWeekdaySymbols
-    return names[index].replacingOccurrences(of: ".", with: "").uppercased(with: locale)
+    let name = names[index].replacingOccurrences(of: ".", with: "")
+    return name.prefix(1).uppercased(with: locale) + name.dropFirst()
   }
 
   func dayNumber(_ date: Date) -> String { String(calendar.component(.day, from: date)) }
@@ -95,7 +96,7 @@ struct WeekTexts {
   }
 
   private func time(_ milliseconds: Int) -> String {
-    time.string(from: Date(timeIntervalSince1970: Double(milliseconds) / 1000))
+    time.string(from: Date(milliseconds: milliseconds))
   }
 
   func label(ofDay date: Date, isToday: Bool) -> String {
@@ -104,11 +105,27 @@ struct WeekTexts {
   }
 
   /// "Dentist, Tuesday, November 10, 11:00 AM – 12:00 PM, declined".
+  ///
+  /// An event of several days says the first and the last one, as nothing else
+  /// tells that it goes on after `date`, the first day it has in the week.
   func label(of event: any WeekEvent, on date: Date) -> String {
-    var parts = [event.title, longDay.string(from: date)]
-    if event is WeekSnapshot.Block { parts.append(times(of: event)) }
-    if event.declined == true { parts.append(isFrench ? "refusé" : "declined") }
-    return parts.joined(separator: ", ")
+    var first = Date(milliseconds: event.start)
+    // An event that ends at midnight is not on the next day.
+    var last = Date(milliseconds: max(event.start, event.end - 1))
+    let moment: String
+    if let bar = event as? WeekSnapshot.Bar {
+      // The days of the snapshot are right even after a change of time zone.
+      if bar.before != true { first = date }
+      if bar.after != true { last = calendar.date(byAdding: .day, value: bar.last - bar.first, to: date) ?? date }
+      let days = [first, last].map(longDay.string)
+      moment = days[0] == days[1] ? days[0] : days.joined(separator: " – ")
+    } else if calendar.isDate(first, inSameDayAs: last) {
+      moment = "\(longDay.string(from: first)), \(times(of: event))"
+    } else {
+      moment = "\(longDay.string(from: first)), \(time(event.start)) – \(longDay.string(from: last)), \(time(event.end))"
+    }
+    return [event.title, moment, event.declined == true ? (isFrench ? "refusé" : "declined") : nil]
+      .compactMap { $0 }.joined(separator: ", ")
   }
 
   /// Signs before a number of events that are not drawn: "+3" all-day ones,

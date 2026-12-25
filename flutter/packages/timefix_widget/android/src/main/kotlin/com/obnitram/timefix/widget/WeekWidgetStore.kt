@@ -18,9 +18,8 @@ internal class WeekWidgetStore(context: Context) {
 
     fun snapshot(): WeekSnapshot? = read()?.let(WeekSnapshot::parse)
 
-    /** False when [json] was already there. */
-    fun save(json: String): Boolean {
-        if (json == read()) return false
+    fun save(json: String) {
+        if (json == read()) return
         val output = file.startWrite()
         try {
             output.write(json.toByteArray())
@@ -29,7 +28,6 @@ internal class WeekWidgetStore(context: Context) {
             file.failWrite(output)
             throw e
         }
-        return true
     }
 
     private fun read(): String? = try {

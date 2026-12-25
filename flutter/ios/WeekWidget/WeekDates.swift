@@ -1,5 +1,12 @@
 import Foundation
 
+/// Moments of the snapshot, in milliseconds since 1970.
+extension Date {
+  init(milliseconds: Int) { self.init(timeIntervalSince1970: Double(milliseconds) / 1000) }
+
+  var milliseconds: Int { Int((timeIntervalSince1970 * 1000).rounded(.down)) }
+}
+
 /// Days and moments of the widget. A day is a text such as "2026-11-09", as in
 /// the snapshot: in this form days sort as their dates do.
 extension Calendar {

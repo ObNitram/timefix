@@ -27,10 +27,14 @@ final class WeekWidgetUITests: XCTestCase {
   /// the app stays closed until a tap in the widget.
   private func writeExample() throws {
     app.launch()
-    // Permissions asked at the first start would cover the home screen.
-    for _ in 0..<3 where home.alerts.firstMatch.waitForExistence(timeout: 5) {
-      home.alerts.buttons.firstMatch.tap()
-    }
+    // The first screen hides the calendar until this choice is made.
+    let start = try XCTUnwrap(find(app.buttons, "Use without an account", timeout: 60), "Not the first start")
+    acceptPermissions()
+    start.tap()
+    acceptPermissions()
+    try check(start.waitForNonExistence(timeout: 30), "The calendar does not open")
+    // The week is written one second after the last change.
+    Thread.sleep(forTimeInterval: 3)
     app.terminate()
 
     let data = try XCTUnwrap(ProcessInfo.processInfo.environment["SIMULATOR_SHARED_RESOURCES_DIRECTORY"])
@@ -43,6 +47,14 @@ final class WeekWidgetUITests: XCTestCase {
     let store = WeekStore(folder: try XCTUnwrap(folder, "No App Group"))
     _ = store.write(example)
     try check(store.read() == Data(example.utf8), "The example is not written")
+  }
+
+  /// Asked at the first start, they would cover the screen.
+  private func acceptPermissions() {
+    for _ in 0..<3 {
+      guard home.alerts.firstMatch.waitForExistence(timeout: 5) else { return }
+      home.alerts.buttons.firstMatch.tap()
+    }
   }
 
   private func addWidget() throws {
@@ -71,7 +83,8 @@ final class WeekWidgetUITests: XCTestCase {
   }
 
   private func useWidget() throws {
-    let next = try XCTUnwrap(find(home.descendants(matching: .any), "Next week", timeout: 60), "No widget")
+    try check(find(home.descendants(matching: .any), "Dentiste, ", timeout: 60) != nil, "Not the example")
+    let next = try XCTUnwrap(find(home.descendants(matching: .any), "Next week"), "No arrow")
     try capture("home-week")
 
     tap(next)

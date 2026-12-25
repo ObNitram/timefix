@@ -2,13 +2,13 @@ import Foundation
 
 /// The hours a grid of this height can show: all of `from`..<`to` when they
 /// fit, and more of them while there is room, else as many as possible from
-/// the hour before `nowHour`.
+/// the hour before `nowHour`, or from `nowHour` when there is only one.
 func visibleHours(
   from: Int, to: Int, height: CGFloat, minHour: CGFloat, maxHour: CGFloat, nowHour: Int?
 ) -> Range<Int> {
   let room = min(max(Int(height / minHour), 1), 24)
   if to - from > room {
-    let first = min(max((nowHour ?? 9) - 1, from), to - room)
+    let first = min(max((nowHour ?? 9) - (room > 1 ? 1 : 0), from), to - room)
     return first..<first + room
   }
   var first = from
@@ -48,6 +48,9 @@ struct WeekLayout {
   static let maxHour: CGFloat = 48
   static let lineHeight: CGFloat = 1.2
 
+  /// An event is at least that long in the snapshot.
+  private static let minMinutes = 30
+
   /// Growth of the text, bounded: beyond, a grid of this size shows nothing.
   let scale: CGFloat
 
@@ -71,6 +74,8 @@ struct WeekLayout {
   /// the title of an event.
   let hiddenBefore, hiddenAfter: [Int]
   let markHeight: CGFloat
+
+  private let blocks: [WeekSnapshot.Block]
 
   /// `textScale` is the size of the text chosen in Settings, `hourLabelWidth`
   /// the width of an hour at the normal size.
@@ -119,6 +124,7 @@ struct WeekLayout {
     hiddenBefore = before
     hiddenAfter = after
     self.markHeight = markHeight
+    blocks = week.timed
   }
 
   var hourHeight: CGFloat { grid.height / CGFloat(hours.count) }
@@ -151,9 +157,24 @@ struct WeekLayout {
 
   /// The visible part of a block, nil when there is none.
   func frame(of block: WeekSnapshot.Block) -> CGRect? {
-    let first = max(block.from, hours.lowerBound * 60)
-    let last = min(block.to, hours.upperBound * 60)
-    guard first < last, let top = y(minute: first), let bottom = y(minute: last) else { return nil }
+    var first = max(block.from, hours.lowerBound * 60)
+    var last = min(block.to, hours.upperBound * 60)
+    guard first < last else { return nil }
+    if last - first < Self.minMinutes {
+      // Cut by the first or the last hour, it would be a line without a title:
+      // it takes some of the free time next to it.
+      let neighbours = blocks.filter {
+        $0.day == block.day && $0.left + $0.width > block.left + 0.001 && $0.left < block.left + block.width - 0.001
+      }
+      if block.from < first {
+        let free = neighbours.map(\.from).filter { $0 >= last }.min() ?? .max
+        last = max(last, min(first + Self.minMinutes, free))
+      } else if block.to > last {
+        let free = neighbours.map(\.to).filter { $0 <= first }.max() ?? 0
+        first = min(first, max(last - Self.minMinutes, free))
+      }
+    }
+    guard let top = y(minute: first), let bottom = y(minute: last) else { return nil }
     let frame = CGRect(
       x: column(block.day).minX + CGFloat(block.left) * dayWidth, y: top, width: CGFloat(block.width) * dayWidth,
       height: bottom - top)

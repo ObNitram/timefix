@@ -38,7 +38,9 @@ class WeekLayoutTest {
         check(0, 24, 432, 3, 0..24)
         check(8, 19, 900, null, 4..23)
         check(8, 19, 2000, null, 0..24)
-        check(8, 19, 10, 12, 11..12)
+        check(8, 19, 10, 12, 12..13)
+        check(8, 19, 10, 23, 18..19)
+        check(8, 19, 10, 3, 8..9)
     }
 
     @Test

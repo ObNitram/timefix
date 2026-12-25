@@ -161,9 +161,9 @@ Android, aussi dans Paramètres → « Ajouter le widget à l'écran d'accueil �
   paramètres, avec les calendriers cochés dans l'app. Il suit le mode clair ou
   sombre du téléphone et, à partir d'Android 12, les couleurs du fond d'écran.
 * **Heures affichées** : de 8 h à 19 h, et plus si un événement commence plus tôt
-  ou finit plus tard. Si le widget est trop petit pour toutes ces heures, il montre
-  celles autour de maintenant ; « ↑2 » ou « ↓1 » compte les événements qui sont
-  avant ou après.
+  ou finit plus tard, ou si le widget est très haut. S'il est trop petit pour
+  toutes ces heures, il montre celles autour de maintenant ; « ↑2 » ou « ↓1 »
+  compte les événements qui sont avant ou après.
 * **Flèches** : semaines précédentes et suivantes (de 4 semaines en arrière à 12 en
   avant). Le lendemain, le widget revient à la semaine en cours. Sur iPhone et
   iPad, les flèches demandent iOS 17.

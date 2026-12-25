@@ -15,7 +15,7 @@ protocol WeekEvent {
 }
 
 extension WeekEvent {
-  func isOver(at date: Date) -> Bool { Double(end) <= date.timeIntervalSince1970 * 1000 }
+  func isOver(at date: Date) -> Bool { end <= date.milliseconds }
 }
 
 /// The weeks around the current one, computed by the app: see
@@ -24,6 +24,10 @@ struct WeekSnapshot: Decodable {
   struct Week: Decodable {
     /// First day.
     let start: String
+
+    /// Milliseconds since 1970 when it begins, in the time zone the hours of
+    /// the events are given for.
+    let at: Int
 
     /// First and last hours worth showing.
     let hours: [Int]
@@ -94,7 +98,8 @@ struct WeekSnapshot: Decodable {
   /// A week without events, where a message would say less than the grid.
   static func empty(at now: Date, calendar: Calendar) -> WeekSnapshot {
     let first = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? now
-    let week = Week(start: calendar.day(of: first), hours: [8, 19], allDay: [], timed: [])
+    let week = Week(
+      start: calendar.day(of: first), at: first.milliseconds, hours: [8, 19], allDay: [], timed: [])
     return WeekSnapshot(version: 1, weeks: [week], colors: [])
   }
 }
@@ -113,11 +118,14 @@ struct WeekPage {
   let previous, next: String?
   let current: String
 
-  /// Nil when the snapshot does not cover `now`.
+  /// Nil when the snapshot does not cover `now`, or was made for a time zone
+  /// where it is another time: nothing tells the app that the iPhone has moved,
+  /// and the events would be at the wrong hours.
   init?(_ snapshot: WeekSnapshot, at now: Date, chosen: ChosenWeek? = nil, calendar: Calendar) {
     let today = calendar.day(of: now)
     let weeks = snapshot.weeks
-    guard let current = weeks.lastIndex(where: { $0.start <= today }),
+    guard weeks.allSatisfy({ calendar.start(of: $0.start)?.milliseconds == $0.at }),
+      let current = weeks.lastIndex(where: { $0.start <= today }),
       let index = calendar.week(from: weeks[current].start)?.firstIndex(where: { calendar.day(of: $0) == today })
     else { return nil }
     let choice = chosen?.day == today ? weeks.firstIndex { $0.start == chosen?.start } : nil

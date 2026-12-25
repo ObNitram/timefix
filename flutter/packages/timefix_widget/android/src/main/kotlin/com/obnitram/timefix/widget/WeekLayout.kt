@@ -16,7 +16,8 @@ internal class Today(val index: Int, val minute: Int)
 internal fun visibleHours(from: Int, to: Int, height: Int, minHour: Int, maxHour: Int, nowHour: Int?): IntRange {
     val room = (height / minHour).coerceIn(1, 24)
     if (to - from > room) {
-        val first = ((nowHour ?: 9) - 1).coerceIn(from, to - room)
+        // The hour before is only a context: never at the price of the current one.
+        val first = ((nowHour ?: 9) - if (room > 1) 1 else 0).coerceIn(from, to - room)
         return first..first + room
     }
     var first = from

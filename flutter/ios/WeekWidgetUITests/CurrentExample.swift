@@ -15,7 +15,9 @@ enum CurrentExample {
     example["weeks"] = try XCTUnwrap(example["weeks"] as? [[String: Any]]).map { week in
       let start = try XCTUnwrap(calendar.start(of: XCTUnwrap(week["start"] as? String)))
       var moved = week
-      moved["start"] = calendar.day(of: calendar.date(byAdding: .day, value: shift, to: start)!)
+      let day = calendar.day(of: calendar.date(byAdding: .day, value: shift, to: start)!)
+      moved["start"] = day
+      moved["at"] = calendar.start(of: day)!.milliseconds
       for key in ["allDay", "timed"] {
         moved[key] = try XCTUnwrap(week[key] as? [[String: Any]]).map { event in
           var event = event

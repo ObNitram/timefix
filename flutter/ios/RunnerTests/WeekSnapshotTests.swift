@@ -57,6 +57,21 @@ final class WeekSnapshotTests: XCTestCase {
     }
   }
 
+  /// The hours of the snapshot are those of Paris.
+  func testNoWeekInAnotherTimeZone() throws {
+    let snapshot = try Example.snapshot()
+    func page(in zone: String) throws -> WeekPage? {
+      var calendar = calendar
+      calendar.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+      return WeekPage(snapshot, at: Example.date("2026-11-11 10:20"), calendar: calendar)
+    }
+    XCTAssertNil(try page(in: "America/New_York"))
+    XCTAssertNil(try page(in: "Asia/Tokyo"))
+    // The same time as in Paris now, but not all along the weeks.
+    XCTAssertNil(try page(in: "Africa/Algiers"))
+    XCTAssertNotNil(try page(in: "Europe/Brussels"))
+  }
+
   func testArrowsStopAtTheEnds() throws {
     let current = try Example.page(at: "2026-11-11 10:20")
     XCTAssertEqual(current.previous, "2026-11-02")

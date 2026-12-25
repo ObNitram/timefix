@@ -53,17 +53,28 @@ class WeekTextsTest {
     @Test
     fun `what a screen reader says`() {
         val zone = inParis("2026-11-11T11:20").zone
-        val workshop = richWeek.timed.single { it.event.id == "project" }.event
-        val training = richWeek.timed.single { it.event.id == "training" }.event
-        assertEquals(
-            "Atelier produit, mercredi 11 novembre, 10:00 – 12:00",
-            texts("fr").spokenEvent(workshop, wednesday, zone))
-        assertEquals(
-            "Atelier produit, Wednesday 11 November, 10:00 AM – 12:00 PM",
-            texts("en", clock = "12").spokenEvent(workshop, wednesday, zone))
-        assertEquals("Atelier produit, Wednesday 11 November", texts("en").spokenEvent(workshop, wednesday, null))
-        assertEquals(
-            "Formation sécurité, Thursday 12 November, 14:00 – 17:00, declined",
-            texts("en").spokenEvent(training, wednesday.plusDays(1), zone))
+        fun block(id: String) = richWeek.timed.first { it.event.id == id }.event
+        fun bar(id: String, week: Week = richWeek) = week.allDay.single { it.event.id == id }
+        assertEquals("Atelier produit, mercredi 11 novembre, 10:00 – 12:00", texts("fr").spokenBlock(block("project"), zone))
+        assertEquals("Atelier produit, Wednesday 11 November, 10:00 AM – 12:00 PM",
+            texts("en", clock = "12").spokenBlock(block("project"), zone))
+        assertEquals("Formation sécurité, Thursday 12 November, 14:00 – 17:00, declined",
+            texts("en").spokenBlock(block("training"), zone))
+        assertEquals("Fête chez Léa, vendredi 13 novembre, 20:00 – samedi 14 novembre, 01:00",
+            texts("fr").spokenBlock(block("party"), zone))
+        val party = block("party")
+        val midnight = LocalDate.of(2026, 11, 14).atStartOfDay(zone).toInstant().toEpochMilli()
+        fun moved(start: Long, end: Long) = WeekEvent(party.id, party.title, start, end, party.look, false)
+        assertEquals("Fête chez Léa, vendredi 13 novembre, 20:00 – 00:00", texts("fr").spokenBlock(moved(party.start, midnight), zone))
+        assertEquals("Fête chez Léa, samedi 14 novembre, 00:00 – 00:00", texts("fr").spokenBlock(moved(midnight, midnight), zone))
+
+        assertEquals("Armistice, mercredi 11 novembre", texts("fr").spokenBar(bar("holiday"), richWeek, zone))
+        assertEquals("Salon à Lyon, jeudi 12 novembre – vendredi 13 novembre", texts("fr").spokenBar(bar("fair"), richWeek, zone))
+        val next = example.weekOf(LocalDate.of(2026, 11, 16))!!
+        for (week in listOf(richWeek, next)) assertEquals("Voyage à Rome, samedi 14 novembre – mardi 17 novembre",
+            texts("fr").spokenBar(bar("trip", week), week, zone))
+        // The phone has just moved to another time zone: a whole day stays the same day.
+        assertEquals("Armistice, mercredi 11 novembre",
+            texts("fr").spokenBar(bar("holiday"), richWeek, java.time.ZoneId.of("America/New_York")))
     }
 }

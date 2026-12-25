@@ -19,8 +19,8 @@ final class WeekTextsTests: XCTestCase {
   func testDaysAndHours() {
     let wednesday = Example.date("2026-11-11 00:00")
     XCTAssertEqual(Example.french.weekday(wednesday, short: true), "M")
-    XCTAssertEqual(Example.french.weekday(wednesday, short: false), "MER")
-    XCTAssertEqual(Example.english.weekday(wednesday, short: false), "WED")
+    XCTAssertEqual(Example.french.weekday(wednesday, short: false), "Mer")
+    XCTAssertEqual(Example.english.weekday(wednesday, short: false), "Wed")
     XCTAssertEqual(Example.french.dayNumber(wednesday), "11")
     XCTAssertEqual(Example.french.hourLabel(14), "14")
     XCTAssertEqual(plain(Example.english.hourLabel(14)), "2 PM")
@@ -36,6 +36,19 @@ final class WeekTextsTests: XCTestCase {
       plain(Example.english.label(of: training, on: page.days[3])),
       "Formation sécurité, Thursday, November 12, 2:00 PM – 5:00 PM, declined")
     XCTAssertEqual(Example.french.label(of: page.week.allDay[0], on: page.days[2]), "Armistice, mercredi 11 novembre")
+    // The part of Saturday does not say that the party is on Saturday evening.
+    for party in page.week.timed.filter({ $0.id == "party" }) {
+      XCTAssertEqual(
+        Example.french.label(of: party, on: page.days[party.day]),
+        "Fête chez Léa, vendredi 13 novembre, 20:00 – samedi 14 novembre, 01:00")
+    }
+    for start in ["2026-11-09", "2026-11-16"] {
+      let page = try Example.page(at: "2026-11-11 10:20", chosen: start)
+      let trip = try XCTUnwrap(page.week.allDay.first { $0.id == "trip" })
+      XCTAssertEqual(
+        Example.french.label(of: trip, on: page.days[trip.first]),
+        "Voyage à Rome, samedi 14 novembre – mardi 17 novembre")
+    }
     XCTAssertEqual(Example.french.label(ofDay: page.days[2], isToday: true), "Aujourd’hui, mercredi 11 novembre")
     XCTAssertEqual(
       Example.english.label(of: .more, count: 1, on: page.days[2]), "1 more event, Wednesday, November 11")

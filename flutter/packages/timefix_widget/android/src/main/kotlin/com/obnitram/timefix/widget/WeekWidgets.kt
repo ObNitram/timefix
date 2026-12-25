@@ -31,9 +31,10 @@ internal class WeekWidgets(private val context: Context) {
 
     /** Shows the weeks computed by the app. */
     fun update(json: String) {
-        if (store.save(json)) drawAll()
-        // Android forgets the alarm when the user, or the phone, stops the app.
-        else if (ids().isNotEmpty()) planNext()
+        store.save(json)
+        // Also when nothing changed: Android forgets the alarm when the user, or
+        // the phone, stops the app, and the widgets may still show another day.
+        drawAll()
     }
 
     fun drawAll() {

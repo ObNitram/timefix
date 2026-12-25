@@ -47,17 +47,39 @@ internal class WeekTexts(private val context: Context) {
     fun hour(hour: Int): String = format(LocalTime.of(hour, 0), if (is24Hour) "H" else "h a")
 
     /** "10:00 – 12:00". */
-    fun times(event: WeekEvent, zone: ZoneId): String = listOf(event.start, event.end).joinToString(" – ") {
-        format(Instant.ofEpochMilli(it).atZone(zone), if (is24Hour) "HH:mm" else "h:mm a")
+    fun times(event: WeekEvent, zone: ZoneId): String = time(event.start, zone) + " – " + time(event.end, zone)
+
+    private fun time(at: Long, zone: ZoneId) =
+        format(Instant.ofEpochMilli(at).atZone(zone), if (is24Hour) "HH:mm" else "h:mm a")
+
+    /**
+     * What a screen reader says of a block: both days when it goes past
+     * midnight, because nothing else tells which part of the event this is.
+     */
+    fun spokenBlock(event: WeekEvent, zone: ZoneId): String {
+        val first = dayOf(event.start, zone)
+        val last = lastDay(event, zone)
+        return spoken(
+            event,
+            if (first == last) "${spokenDay(first)}, ${times(event, zone)}"
+            else "${spokenDay(first)}, ${time(event.start, zone)} – ${spokenDay(last)}, ${time(event.end, zone)}")
     }
 
-    /** What a screen reader says of an event shown on [day]. */
-    fun spokenEvent(event: WeekEvent, day: LocalDate, zone: ZoneId?): String = listOfNotNull(
-        event.title,
-        spokenDay(day),
-        zone?.let { times(event, it) },
-        if (event.declined) get(R.string.week_widget_declined) else null,
+    /** What a screen reader says of a bar: its first and its last day, even in another week. */
+    fun spokenBar(bar: DayBar, week: Week, zone: ZoneId): String {
+        val first = if (bar.before) dayOf(bar.event.start, zone) else week.day(bar.first)
+        val last = if (bar.after) lastDay(bar.event, zone) else week.day(bar.last)
+        return spoken(bar.event, listOf(first, last).distinct().joinToString(" – ", transform = ::spokenDay))
+    }
+
+    private fun spoken(event: WeekEvent, moment: String) = listOfNotNull(
+        event.title, moment, if (event.declined) get(R.string.week_widget_declined) else null,
     ).joinToString(", ")
+
+    private fun dayOf(at: Long, zone: ZoneId) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+
+    /** An event that ends at midnight is not on the next day. */
+    private fun lastDay(event: WeekEvent, zone: ZoneId) = dayOf(maxOf(event.start, event.end - 1), zone)
 
     private fun format(time: TemporalAccessor, pattern: String) =
         DateTimeFormatter.ofPattern(pattern, locale).format(time)

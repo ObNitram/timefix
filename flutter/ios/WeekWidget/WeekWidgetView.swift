@@ -326,6 +326,8 @@ private struct EventBox: View {
     let margin: CGFloat = size.width < 30 ? 1.5 : 3
     return content(fit)
       .foregroundColor(look.text)
+      // The text of a link is centered outside of a home screen.
+      .multilineTextAlignment(.leading)
       .lineLimit(isSingle ? 1 : nil)
       .fixedSize(horizontal: isSingle, vertical: true)
       // What is below the last whole line, or after the end of a single one, is

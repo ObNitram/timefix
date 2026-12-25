@@ -9,15 +9,16 @@ import android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME
 import android.provider.CalendarContract.EXTRA_EVENT_END_TIME
 import android.provider.CalendarContract.Events
 import android.util.Log
+import com.obnitram.timefix.widget.widgetRequest
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 
 /**
- * Hands new events proposed by other apps, .ics files and the launcher's
- * shortcut (see [NewEventActivity]) to launch_intents.dart, which checks and
- * reads them.
+ * Hands new events proposed by other apps, .ics files, the launcher's shortcut
+ * (see [NewEventActivity]) and the taps on the home-screen widget to
+ * launch_intents.dart, which checks and reads them.
  */
 class LaunchRequests(private val activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "timefix/launch")
@@ -44,7 +45,7 @@ class LaunchRequests(private val activity: Activity, messenger: BinaryMessenger)
         read(intent) { if (it != null) channel.invokeMethod("open", it) }
     }
 
-    /** Calls [then] on the main thread, with null when [intent] asks for no event. */
+    /** Calls [then] on the main thread, with null when [intent] asks for nothing. */
     private fun read(intent: Intent?, then: (Map<String, Any?>?) -> Unit) {
         when (intent?.action) {
             Intent.ACTION_INSERT, Intent.ACTION_EDIT -> then(fields(intent))
@@ -56,7 +57,7 @@ class LaunchRequests(private val activity: Activity, messenger: BinaryMessenger)
                     activity.runOnUiThread { then(mapOf("kind" to "ics", "text" to text)) }
                 }
             }
-            else -> then(null)
+            else -> then(intent?.let(::widgetRequest))
         }
     }
 

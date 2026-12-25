@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The colors of the app (theme.dart). -->
+<resources>
+    <color name="week_widget_surface">#F9F9FF</color>
+    <color name="week_widget_cell">#DDE3F1</color>
+    <color name="week_widget_cell_today">#CAD7F2</color>
+    <color name="week_widget_text">#1A1B20</color>
+    <color name="week_widget_muted">#44474F</color>
+    <color name="week_widget_accent">#0B57D0</color>
+    <color name="week_widget_on_accent">#FFFFFF</color>
+    <color name="week_widget_button">#D8E2FF</color>
+    <color name="week_widget_on_button">#2A4678</color>
+    <color name="week_widget_now">#EA4335</color>
+    <color name="week_widget_ripple">#1F000000</color>
+</resources>

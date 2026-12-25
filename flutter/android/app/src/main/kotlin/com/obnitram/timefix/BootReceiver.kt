@@ -18,11 +18,14 @@ import org.json.JSONObject
 
 /**
  * Schedules the reminders again when Android forgets them (restart, update of
- * the app), and their texts when the time zone changes.
+ * the app), and their texts when the time zone or the language changes. The
+ * Dart task also computes the week of the home-screen widget again.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) return rescheduleInDart(context)
+        when (intent.action) {
+            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_LOCALE_CHANGED -> return rescheduleInDart(context)
+        }
         try {
             Alarms(context).restore(takeOutdated(context))
         } catch (e: Exception) {
@@ -65,7 +68,10 @@ class BootReceiver : BroadcastReceiver() {
         null
     }
 
-    /** The hours written in the notifications, and all-day events, depend on the time zone. */
+    /**
+     * The notifications are already written: their hours, like all-day events,
+     * depend on the time zone, and their words on the language.
+     */
     private fun rescheduleInDart(context: Context) {
         val request = OneTimeWorkRequest.Builder(BackgroundWorker::class.java)
             .setInputData(buildTaskInputData(RESCHEDULE, null))

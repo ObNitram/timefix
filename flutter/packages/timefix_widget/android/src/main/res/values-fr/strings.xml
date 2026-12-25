@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="week_widget_locale">fr</string>
+    <string name="week_widget_label">Semaine</string>
+    <string name="week_widget_description">Votre semaine, heure par heure</string>
+    <string name="week_widget_no_data">Ouvrez TimeFix pour afficher votre semaine</string>
+    <string name="week_widget_previous">Semaine précédente</string>
+    <string name="week_widget_next">Semaine suivante</string>
+    <string name="week_widget_today">Revenir à aujourd\'hui</string>
+    <string name="week_widget_new_event">Nouvel événement</string>
+    <string name="week_widget_today_is">%s, aujourd\'hui</string>
+    <string name="week_widget_declined">refusé</string>
+    <plurals name="week_widget_earlier">
+        <item quantity="one">%d événement plus tôt</item>
+        <item quantity="other">%d événements plus tôt</item>
+    </plurals>
+    <plurals name="week_widget_later">
+        <item quantity="one">%d événement plus tard</item>
+        <item quantity="other">%d événements plus tard</item>
+    </plurals>
+    <plurals name="week_widget_more">
+        <item quantity="one">%d autre événement</item>
+        <item quantity="other">%d autres événements</item>
+    </plurals>
+</resources>

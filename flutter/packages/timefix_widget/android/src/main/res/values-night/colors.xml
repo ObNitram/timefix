@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="week_widget_surface">#111318</color>
+    <color name="week_widget_cell">#262932</color>
+    <color name="week_widget_cell_today">#363C4B</color>
+    <color name="week_widget_text">#E2E2E9</color>
+    <color name="week_widget_muted">#C4C6D0</color>
+    <color name="week_widget_accent">#A8C7FA</color>
+    <color name="week_widget_on_accent">#0F2F60</color>
+    <color name="week_widget_button">#2A4678</color>
+    <color name="week_widget_on_button">#D8E2FF</color>
+    <color name="week_widget_ripple">#33FFFFFF</color>
+</resources>

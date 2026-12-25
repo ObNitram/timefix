@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="week_widget_radius">16dp</dimen>
+    <dimen name="week_widget_header">48dp</dimen>
+    <dimen name="week_widget_header_start">16dp</dimen>
+    <dimen name="week_widget_header_end">8dp</dimen>
+    <dimen name="week_widget_block_radius">5dp</dimen>
+    <dimen name="week_widget_outline">1.5dp</dimen>
+</resources>

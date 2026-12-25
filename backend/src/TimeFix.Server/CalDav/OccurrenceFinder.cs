@@ -78,6 +78,9 @@ public sealed partial class OccurrenceFinder(IcsComponent calendar, DateTimeZone
     /// <summary>True for the main component of a series, false for its modified occurrences.</summary>
     public static bool IsSeries(IcsComponent c) => !c.Has("RECURRENCE-ID") && (c.Has("RRULE") || c.Has("RDATE"));
 
+    /// <summary>A modified occurrence that also changes those after it (RFC 5545 §3.2.13).</summary>
+    public static bool ChangesFollowing(IcsComponent c) => c.Property("RECURRENCE-ID")?.Parameter("RANGE") is not null;
+
     /// <summary>
     /// Occurrences of <paramref name="component"/> that may overlap [from, to),
     /// not sorted. Dates without a known zone match within 14 hours.
@@ -94,6 +97,9 @@ public sealed partial class OccurrenceFinder(IcsComponent calendar, DateTimeZone
             if (single.Overlaps(from, to)) yield return single;
             yield break;
         }
+        // It moves all the occurrences that follow, not only its own place.
+        if (Calendar.Components.Any(c => c.Name == component.Name && ChangesFollowing(c)))
+            throw new RecurrenceNotSupportedException("RANGE is not supported");
 
         var excluded = new Exclusions(this, component);
         var seen = new HashSet<long>();

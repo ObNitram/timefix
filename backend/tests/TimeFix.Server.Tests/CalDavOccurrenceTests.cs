@@ -231,6 +231,33 @@ public class CalDavOccurrenceTests : IDisposable
         Assert.Contains($"FREEBUSY;FBTYPE=BUSY-TENTATIVE:{expected}\r\n", await r.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task Occurrences_moved_by_a_change_to_the_next_ones_too_are_not_hidden()
+    {
+        // Every Monday until the 16th; from the 9th on, on Tuesdays.
+        await PutAsync("range", """
+            BEGIN:VEVENT
+            UID:range
+            DTSTART:20261102T090000Z
+            DURATION:PT1H
+            RRULE:FREQ=WEEKLY;UNTIL=20261116T090000Z
+            END:VEVENT
+            """, """
+            BEGIN:VEVENT
+            UID:range
+            RECURRENCE-ID;RANGE=THISANDFUTURE:20261109T090000Z
+            DTSTART:20261110T090000Z
+            DURATION:PT1H
+            END:VEVENT
+            """);
+        const string tuesday = "<c:time-range start=\"20261117T080000Z\" end=\"20261117T120000Z\"/>";
+        var found = await _admin.ReportAsync(Cal, "c:calendar-query",
+            $"<d:prop><d:getetag/></d:prop><c:filter><c:comp-filter name=\"VCALENDAR\"><c:comp-filter name=\"VEVENT\">{tuesday}</c:comp-filter></c:comp-filter></c:filter>");
+        Assert.Contains($"{Cal}range.ics", await found.Content.ReadAsStringAsync());
+        var busy = await _admin.ReportAsync(Cal, "c:free-busy-query", tuesday);
+        Assert.Contains("FREEBUSY;FBTYPE=BUSY-TENTATIVE:20261117T080000Z/20261117T120000Z\r\n", await busy.Content.ReadAsStringAsync());
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("<c:time-range start=\"20261110T000000Z\"/>")]

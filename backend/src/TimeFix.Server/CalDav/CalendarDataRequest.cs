@@ -83,7 +83,7 @@ public sealed class CalendarDataRequest
                 result.Components.Add(c); // a task without dates
                 continue;
             }
-            if (c.Has("EXRULE") || c.Property("RECURRENCE-ID")?.Parameter("RANGE") is not null)
+            if (c.Has("EXRULE") || OccurrenceFinder.ChangesFollowing(c))
                 throw new RecurrenceNotSupportedException("EXRULE and RANGE cannot be expanded");
             if (finder.Zones.FindUnknown(c) is { } tzid)
                 throw new RecurrenceNotSupportedException($"Unknown time zone '{tzid}'");

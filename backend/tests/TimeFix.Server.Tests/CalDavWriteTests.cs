@@ -450,6 +450,23 @@ public class CalDavWriteTests : IDisposable
     }
 
     [Fact]
+    public async Task The_space_left_is_not_used_twice_by_simultaneous_writes_to_several_calendars()
+    {
+        using var factory = new TimeFixFactory { Settings = { ["CalDav:MaxBytesPerUser"] = "2000" } };
+        var client = factory.AdminClient();
+        const int calendars = 6;
+        for (var i = 0; i < calendars; i++) await client.SendAsync("MKCALENDAR", $"{Home}c{i}/");
+        for (var round = 0; round < 8; round++)
+        {
+            // There is room for one of them.
+            var results = await Task.WhenAll(Enumerable.Range(0, calendars).Select(i =>
+                client.PutEventAsync($"{Home}c{i}/big.ics", Simple("big", new string('x', 1000)))));
+            Assert.Equal([201, .. Enumerable.Repeat(507, calendars - 1)], results.Select(r => (int)r.StatusCode).Order());
+            for (var i = 0; i < calendars; i++) await client.SendAsync("DELETE", $"{Home}c{i}/big.ics");
+        }
+    }
+
+    [Fact]
     public async Task Counters_follow_every_change()
     {
         await _admin.SendAsync("MKCALENDAR", Home + "work/");

@@ -184,6 +184,12 @@ public partial class CalDavHandler
         if (isNew && _options.MaxObjectsPerCalendar > 0 && cal.ObjectCount >= _options.MaxObjectsPerCalendar)
             throw DavException.QuotaExceeded();
         if (addedBytes <= 0 || _options.MaxBytesPerUser <= 0) return;
+        // The calendar is locked, not the others of the user: this change of
+        // nothing makes their writers wait, so that the sum stays true until the
+        // commit. Always after the calendars, or two writers could wait for each
+        // other.
+        await db.Users.Where(u => u.Id == _user.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.CreatedAt, u => u.CreatedAt));
         var used = await db.Calendars.Where(c => c.OwnerId == _user.Id).SumAsync(c => c.DataBytes);
         if (used + addedBytes > _options.MaxBytesPerUser) throw DavException.QuotaExceeded();
     }

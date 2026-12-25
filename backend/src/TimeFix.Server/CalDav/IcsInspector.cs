@@ -67,8 +67,9 @@ public static partial class IcsInspector
 
     private static (long? Start, long? End) Bounds(IcsComponent c)
     {
-        // Extra dates can be anywhere, before DTSTART as well as after UNTIL.
-        if (c.Has("RDATE")) return (null, null);
+        // Extra dates can be anywhere, before DTSTART as well as after UNTIL. So
+        // can the occurrences moved by a change to one of them and the next ones.
+        if (c.Has("RDATE") || OccurrenceFinder.ChangesFollowing(c)) return (null, null);
 
         var start = Time(c.Property("DTSTART"));
         long? end;

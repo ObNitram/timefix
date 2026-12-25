@@ -8,8 +8,53 @@
 
 /* Begin PBXBuildFile section */
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
-		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
+		5EE4B1D60000000000000023 /* ChosenWeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000002 /* ChosenWeek.swift */; };
+		5EE4B1D60000000000000024 /* WeekDates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000003 /* WeekDates.swift */; };
+		5EE4B1D60000000000000025 /* WeekEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000004 /* WeekEntryView.swift */; };
+		5EE4B1D60000000000000026 /* WeekIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000005 /* WeekIntents.swift */; };
+		5EE4B1D60000000000000027 /* WeekLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000006 /* WeekLayout.swift */; };
+		5EE4B1D60000000000000028 /* WeekLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000007 /* WeekLink.swift */; };
+		5EE4B1D60000000000000029 /* WeekPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000008 /* WeekPalette.swift */; };
+		5EE4B1D6000000000000002A /* WeekProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000009 /* WeekProvider.swift */; };
+		5EE4B1D6000000000000002B /* WeekSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000A /* WeekSnapshot.swift */; };
+		5EE4B1D6000000000000002C /* WeekStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000B /* WeekStore.swift */; };
+		5EE4B1D6000000000000002D /* WeekTexts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000C /* WeekTexts.swift */; };
+		5EE4B1D6000000000000002E /* WeekWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000D /* WeekWidget.swift */; };
+		5EE4B1D6000000000000002F /* WeekWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000E /* WeekWidgetView.swift */; };
+		5EE4B1D60000000000000030 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000010 /* PrivacyInfo.xcprivacy */; };
+		5EE4B1D60000000000000033 /* AppIntents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000031 /* AppIntents.framework */; settings = {ATTRIBUTES = (Weak, ); }; };
+		5EE4B1D6000000000000003C /* CurrentExample.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000001E /* CurrentExample.swift */; };
+		5EE4B1D6000000000000003D /* WeekWidgetUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000001F /* WeekWidgetUITests.swift */; };
+		5EE4B1D6000000000000003E /* WeekDates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000003 /* WeekDates.swift */; };
+		5EE4B1D6000000000000003F /* WeekStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000B /* WeekStore.swift */; };
+		5EE4B1D60000000000000040 /* week_widget.json in Resources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000001C /* week_widget.json */; };
+		5EE4B1D60000000000000047 /* LaunchRequests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000012 /* LaunchRequests.swift */; };
+		5EE4B1D60000000000000048 /* WeekWidgetChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000013 /* WeekWidgetChannel.swift */; };
+		5EE4B1D60000000000000049 /* WeekDates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000003 /* WeekDates.swift */; };
+		5EE4B1D6000000000000004A /* WeekLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000007 /* WeekLink.swift */; };
+		5EE4B1D6000000000000004B /* WeekStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000B /* WeekStore.swift */; };
+		5EE4B1D6000000000000004C /* Example.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000015 /* Example.swift */; };
+		5EE4B1D6000000000000004D /* WeekImageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000016 /* WeekImageTests.swift */; };
+		5EE4B1D6000000000000004E /* WeekLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000017 /* WeekLayoutTests.swift */; };
+		5EE4B1D6000000000000004F /* WeekLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000018 /* WeekLinkTests.swift */; };
+		5EE4B1D60000000000000050 /* WeekSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000019 /* WeekSnapshotTests.swift */; };
+		5EE4B1D60000000000000051 /* WeekStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000001A /* WeekStoreTests.swift */; };
+		5EE4B1D60000000000000052 /* WeekTextsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000001B /* WeekTextsTests.swift */; };
+		5EE4B1D60000000000000053 /* ChosenWeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000002 /* ChosenWeek.swift */; };
+		5EE4B1D60000000000000054 /* WeekDates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000003 /* WeekDates.swift */; };
+		5EE4B1D60000000000000055 /* WeekEntryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000004 /* WeekEntryView.swift */; };
+		5EE4B1D60000000000000056 /* WeekIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000005 /* WeekIntents.swift */; };
+		5EE4B1D60000000000000057 /* WeekLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000006 /* WeekLayout.swift */; };
+		5EE4B1D60000000000000058 /* WeekLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000007 /* WeekLink.swift */; };
+		5EE4B1D60000000000000059 /* WeekPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000008 /* WeekPalette.swift */; };
+		5EE4B1D6000000000000005A /* WeekProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000009 /* WeekProvider.swift */; };
+		5EE4B1D6000000000000005B /* WeekSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000A /* WeekSnapshot.swift */; };
+		5EE4B1D6000000000000005C /* WeekStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000B /* WeekStore.swift */; };
+		5EE4B1D6000000000000005D /* WeekTexts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000C /* WeekTexts.swift */; };
+		5EE4B1D6000000000000005E /* WeekWidgetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000000E /* WeekWidgetView.swift */; };
+		5EE4B1D6000000000000005F /* week_widget.json in Resources */ = {isa = PBXBuildFile; fileRef = 5EE4B1D6000000000000001C /* week_widget.json */; };
+		5EE4B1D60000000000000065 /* WeekWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5EE4B1D60000000000000034 /* WeekWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
@@ -26,9 +71,34 @@
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
 		};
+		5EE4B1D60000000000000060 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5EE4B1D60000000000000039;
+			remoteInfo = WeekWidgetExtension;
+		};
+		5EE4B1D60000000000000062 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
+			remoteInfo = Runner;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		5EE4B1D60000000000000064 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5EE4B1D60000000000000065 /* WeekWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9705A1C41CF9048500538489 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -44,9 +114,40 @@
 /* Begin PBXFileReference section */
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
-		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
+		5EE4B1D60000000000000002 /* ChosenWeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChosenWeek.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000003 /* WeekDates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekDates.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000004 /* WeekEntryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekEntryView.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000005 /* WeekIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekIntents.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000006 /* WeekLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekLayout.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000007 /* WeekLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekLink.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000008 /* WeekPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekPalette.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000009 /* WeekProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekProvider.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000000A /* WeekSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekSnapshot.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000000B /* WeekStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekStore.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000000C /* WeekTexts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekTexts.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000000D /* WeekWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekWidget.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000000E /* WeekWidgetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekWidgetView.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000000F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5EE4B1D60000000000000010 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		5EE4B1D60000000000000011 /* WeekWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WeekWidget.entitlements; sourceTree = "<group>"; };
+		5EE4B1D60000000000000012 /* LaunchRequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchRequests.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000013 /* WeekWidgetChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekWidgetChannel.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000014 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		5EE4B1D60000000000000015 /* Example.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Example.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000016 /* WeekImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekImageTests.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000017 /* WeekLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekLayoutTests.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000018 /* WeekLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekLinkTests.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000019 /* WeekSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekSnapshotTests.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000001A /* WeekStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekStoreTests.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000001B /* WeekTextsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekTextsTests.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000001C /* week_widget.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = week_widget.json; path = ../../test/fixtures/week_widget.json; sourceTree = "<group>"; };
+		5EE4B1D6000000000000001E /* CurrentExample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrentExample.swift; sourceTree = "<group>"; };
+		5EE4B1D6000000000000001F /* WeekWidgetUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekWidgetUITests.swift; sourceTree = "<group>"; };
+		5EE4B1D60000000000000031 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
+		5EE4B1D60000000000000034 /* WeekWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WeekWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		5EE4B1D60000000000000041 /* WeekWidgetUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WeekWidgetUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
@@ -62,6 +163,14 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		5EE4B1D60000000000000021 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5EE4B1D60000000000000033 /* AppIntents.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		97C146EB1CF9000F007C117D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -76,9 +185,56 @@
 		331C8082294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXGroup;
 			children = (
-				331C807B294A618700263BE5 /* RunnerTests.swift */,
+				5EE4B1D60000000000000015 /* Example.swift */,
+				5EE4B1D60000000000000016 /* WeekImageTests.swift */,
+				5EE4B1D60000000000000017 /* WeekLayoutTests.swift */,
+				5EE4B1D60000000000000018 /* WeekLinkTests.swift */,
+				5EE4B1D60000000000000019 /* WeekSnapshotTests.swift */,
+				5EE4B1D6000000000000001A /* WeekStoreTests.swift */,
+				5EE4B1D6000000000000001B /* WeekTextsTests.swift */,
+				5EE4B1D6000000000000001C /* week_widget.json */,
 			);
 			path = RunnerTests;
+			sourceTree = "<group>";
+		};
+		5EE4B1D60000000000000001 /* WeekWidget */ = {
+			isa = PBXGroup;
+			children = (
+				5EE4B1D60000000000000002 /* ChosenWeek.swift */,
+				5EE4B1D60000000000000003 /* WeekDates.swift */,
+				5EE4B1D60000000000000004 /* WeekEntryView.swift */,
+				5EE4B1D60000000000000005 /* WeekIntents.swift */,
+				5EE4B1D60000000000000006 /* WeekLayout.swift */,
+				5EE4B1D60000000000000007 /* WeekLink.swift */,
+				5EE4B1D60000000000000008 /* WeekPalette.swift */,
+				5EE4B1D60000000000000009 /* WeekProvider.swift */,
+				5EE4B1D6000000000000000A /* WeekSnapshot.swift */,
+				5EE4B1D6000000000000000B /* WeekStore.swift */,
+				5EE4B1D6000000000000000C /* WeekTexts.swift */,
+				5EE4B1D6000000000000000D /* WeekWidget.swift */,
+				5EE4B1D6000000000000000E /* WeekWidgetView.swift */,
+				5EE4B1D6000000000000000F /* Info.plist */,
+				5EE4B1D60000000000000010 /* PrivacyInfo.xcprivacy */,
+				5EE4B1D60000000000000011 /* WeekWidget.entitlements */,
+			);
+			path = WeekWidget;
+			sourceTree = "<group>";
+		};
+		5EE4B1D6000000000000001D /* WeekWidgetUITests */ = {
+			isa = PBXGroup;
+			children = (
+				5EE4B1D6000000000000001E /* CurrentExample.swift */,
+				5EE4B1D6000000000000001F /* WeekWidgetUITests.swift */,
+			);
+			path = WeekWidgetUITests;
+			sourceTree = "<group>";
+		};
+		5EE4B1D60000000000000032 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				5EE4B1D60000000000000031 /* AppIntents.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 		9740EEB11CF90186004384FC /* Flutter */ = {
@@ -98,8 +254,11 @@
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
+				5EE4B1D60000000000000001 /* WeekWidget */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
+				5EE4B1D6000000000000001D /* WeekWidgetUITests */,
+				5EE4B1D60000000000000032 /* Frameworks */,
 			);
 			sourceTree = "<group>";
 		};
@@ -108,6 +267,8 @@
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
+				5EE4B1D60000000000000034 /* WeekWidgetExtension.appex */,
+				5EE4B1D60000000000000041 /* WeekWidgetUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -122,8 +283,11 @@
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
+				5EE4B1D60000000000000012 /* LaunchRequests.swift */,
+				5EE4B1D60000000000000013 /* WeekWidgetChannel.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
+				5EE4B1D60000000000000014 /* Runner.entitlements */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -148,6 +312,40 @@
 			productReference = 331C8081294A63A400263BE5 /* RunnerTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		5EE4B1D60000000000000039 /* WeekWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5EE4B1D60000000000000035 /* Build configuration list for PBXNativeTarget "WeekWidgetExtension" */;
+			buildPhases = (
+				5EE4B1D60000000000000020 /* Sources */,
+				5EE4B1D60000000000000021 /* Frameworks */,
+				5EE4B1D60000000000000022 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = WeekWidgetExtension;
+			productName = WeekWidgetExtension;
+			productReference = 5EE4B1D60000000000000034 /* WeekWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		5EE4B1D60000000000000046 /* WeekWidgetUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5EE4B1D60000000000000042 /* Build configuration list for PBXNativeTarget "WeekWidgetUITests" */;
+			buildPhases = (
+				5EE4B1D6000000000000003A /* Sources */,
+				5EE4B1D6000000000000003B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5EE4B1D60000000000000063 /* PBXTargetDependency */,
+			);
+			name = WeekWidgetUITests;
+			productName = WeekWidgetUITests;
+			productReference = 5EE4B1D60000000000000041 /* WeekWidgetUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		97C146ED1CF9000F007C117D /* Runner */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
@@ -157,11 +355,13 @@
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
+				5EE4B1D60000000000000064 /* Embed Foundation Extensions */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				5EE4B1D60000000000000061 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -183,6 +383,9 @@
 				TargetAttributes = {
 					331C8080294A63A400263BE5 = {
 						CreatedOnToolsVersion = 14.0;
+						TestTargetID = 97C146ED1CF9000F007C117D;
+					};
+					5EE4B1D60000000000000046 = {
 						TestTargetID = 97C146ED1CF9000F007C117D;
 					};
 					97C146ED1CF9000F007C117D = {
@@ -209,6 +412,8 @@
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
+				5EE4B1D60000000000000039 /* WeekWidgetExtension */,
+				5EE4B1D60000000000000046 /* WeekWidgetUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -218,6 +423,23 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5EE4B1D6000000000000005F /* week_widget.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5EE4B1D60000000000000022 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5EE4B1D60000000000000030 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5EE4B1D6000000000000003B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5EE4B1D60000000000000040 /* week_widget.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -273,7 +495,56 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
+				5EE4B1D6000000000000004C /* Example.swift in Sources */,
+				5EE4B1D6000000000000004D /* WeekImageTests.swift in Sources */,
+				5EE4B1D6000000000000004E /* WeekLayoutTests.swift in Sources */,
+				5EE4B1D6000000000000004F /* WeekLinkTests.swift in Sources */,
+				5EE4B1D60000000000000050 /* WeekSnapshotTests.swift in Sources */,
+				5EE4B1D60000000000000051 /* WeekStoreTests.swift in Sources */,
+				5EE4B1D60000000000000052 /* WeekTextsTests.swift in Sources */,
+				5EE4B1D60000000000000053 /* ChosenWeek.swift in Sources */,
+				5EE4B1D60000000000000054 /* WeekDates.swift in Sources */,
+				5EE4B1D60000000000000055 /* WeekEntryView.swift in Sources */,
+				5EE4B1D60000000000000056 /* WeekIntents.swift in Sources */,
+				5EE4B1D60000000000000057 /* WeekLayout.swift in Sources */,
+				5EE4B1D60000000000000058 /* WeekLink.swift in Sources */,
+				5EE4B1D60000000000000059 /* WeekPalette.swift in Sources */,
+				5EE4B1D6000000000000005A /* WeekProvider.swift in Sources */,
+				5EE4B1D6000000000000005B /* WeekSnapshot.swift in Sources */,
+				5EE4B1D6000000000000005C /* WeekStore.swift in Sources */,
+				5EE4B1D6000000000000005D /* WeekTexts.swift in Sources */,
+				5EE4B1D6000000000000005E /* WeekWidgetView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5EE4B1D60000000000000020 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5EE4B1D60000000000000023 /* ChosenWeek.swift in Sources */,
+				5EE4B1D60000000000000024 /* WeekDates.swift in Sources */,
+				5EE4B1D60000000000000025 /* WeekEntryView.swift in Sources */,
+				5EE4B1D60000000000000026 /* WeekIntents.swift in Sources */,
+				5EE4B1D60000000000000027 /* WeekLayout.swift in Sources */,
+				5EE4B1D60000000000000028 /* WeekLink.swift in Sources */,
+				5EE4B1D60000000000000029 /* WeekPalette.swift in Sources */,
+				5EE4B1D6000000000000002A /* WeekProvider.swift in Sources */,
+				5EE4B1D6000000000000002B /* WeekSnapshot.swift in Sources */,
+				5EE4B1D6000000000000002C /* WeekStore.swift in Sources */,
+				5EE4B1D6000000000000002D /* WeekTexts.swift in Sources */,
+				5EE4B1D6000000000000002E /* WeekWidget.swift in Sources */,
+				5EE4B1D6000000000000002F /* WeekWidgetView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5EE4B1D6000000000000003A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5EE4B1D6000000000000003C /* CurrentExample.swift in Sources */,
+				5EE4B1D6000000000000003D /* WeekWidgetUITests.swift in Sources */,
+				5EE4B1D6000000000000003E /* WeekDates.swift in Sources */,
+				5EE4B1D6000000000000003F /* WeekStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -284,6 +555,11 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
+				5EE4B1D60000000000000047 /* LaunchRequests.swift in Sources */,
+				5EE4B1D60000000000000048 /* WeekWidgetChannel.swift in Sources */,
+				5EE4B1D60000000000000049 /* WeekDates.swift in Sources */,
+				5EE4B1D6000000000000004A /* WeekLink.swift in Sources */,
+				5EE4B1D6000000000000004B /* WeekStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -294,6 +570,16 @@
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
 			targetProxy = 331C8085294A63A400263BE5 /* PBXContainerItemProxy */;
+		};
+		5EE4B1D60000000000000061 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5EE4B1D60000000000000039 /* WeekWidgetExtension */;
+			targetProxy = 5EE4B1D60000000000000060 /* PBXContainerItemProxy */;
+		};
+		5EE4B1D60000000000000063 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 97C146ED1CF9000F007C117D /* Runner */;
+			targetProxy = 5EE4B1D60000000000000062 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -436,6 +722,113 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Runner.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Runner";
+			};
+			name = Profile;
+		};
+		5EE4B1D60000000000000036 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = WeekWidget/WeekWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = WeekWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.obnitram.timefix.WeekWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		5EE4B1D60000000000000037 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = WeekWidget/WeekWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = WeekWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.obnitram.timefix.WeekWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		5EE4B1D60000000000000038 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = WeekWidget/WeekWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = WeekWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.obnitram.timefix.WeekWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Profile;
+		};
+		5EE4B1D60000000000000043 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.obnitram.timefix.WeekWidgetUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = Runner;
+			};
+			name = Debug;
+		};
+		5EE4B1D60000000000000044 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.obnitram.timefix.WeekWidgetUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = Runner;
+			};
+			name = Release;
+		};
+		5EE4B1D60000000000000045 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.obnitram.timefix.WeekWidgetUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = Runner;
 			};
 			name = Profile;
 		};
@@ -606,6 +999,26 @@
 				331C8088294A63A400263BE5 /* Debug */,
 				331C8089294A63A400263BE5 /* Release */,
 				331C808A294A63A400263BE5 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5EE4B1D60000000000000035 /* Build configuration list for PBXNativeTarget "WeekWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5EE4B1D60000000000000036 /* Debug */,
+				5EE4B1D60000000000000037 /* Release */,
+				5EE4B1D60000000000000038 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5EE4B1D60000000000000042 /* Build configuration list for PBXNativeTarget "WeekWidgetUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5EE4B1D60000000000000043 /* Debug */,
+				5EE4B1D60000000000000044 /* Release */,
+				5EE4B1D60000000000000045 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

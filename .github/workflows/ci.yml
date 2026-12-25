@@ -296,3 +296,55 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           flutter build ios --debug --no-codesign
+      - name: The widget is in the app and has its version
+        working-directory: flutter/build/ios/iphoneos/Runner.app
+        run: |
+          value() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
+          widget=PlugIns/WeekWidgetExtension.appex
+          [ "$(value $widget CFBundleIdentifier)" = "$(value . CFBundleIdentifier).WeekWidget" ]
+          [ "$(value $widget CFBundleShortVersionString)" = "$(value . CFBundleShortVersionString)" ]
+          [ "$(value $widget CFBundleVersion)" = "$(value . CFBundleVersion)" ]
+          # iOS 15 has no AppIntents: a widget that requires it would not start.
+          if otool -l $widget/WeekWidgetExtension* | grep -A 2 'cmd LC_LOAD_DYLIB$' | grep AppIntents; then
+            echo 'These libraries must be optional'; exit 1
+          fi
+      - name: Start a simulator
+        timeout-minutes: 10
+        run: |
+          # An iPhone with the newest iOS.
+          phone=$(xcrun simctl list devices available --json | jq --raw-output '
+            [.devices | to_entries[] | select(.key | contains(".iOS-")) |
+              {version: (.key | split(".iOS-")[1] | split("-") | map(tonumber)),
+               id: (.value[] | select(.name | startswith("iPhone")) | .udid)}] |
+            max_by(.version).id')
+          xcrun simctl bootstatus "$phone" -b
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+      - name: Build the tests of the widget
+        working-directory: flutter
+        run: |
+          flutter build ios --simulator --debug --config-only
+          xcodebuild build-for-testing -quiet -workspace ios/Runner.xcworkspace -scheme Runner \
+            -destination "id=$PHONE" COMPILER_INDEX_STORE_ENABLE=NO
+      - name: Tests of the widget
+        working-directory: flutter/ios
+        env:
+          # xcodebuild gives it to the tests as WIDGET_IMAGES.
+          TEST_RUNNER_WIDGET_IMAGES: ${{ runner.temp }}/widget
+        run: |
+          mkdir "$TEST_RUNNER_WIDGET_IMAGES"
+          xcodebuild test-without-building -workspace Runner.xcworkspace -scheme Runner \
+            -destination "id=$PHONE" -parallel-testing-enabled NO -only-testing:RunnerTests
+      - name: The widget on the home screen
+        timeout-minutes: 20
+        working-directory: flutter/ios
+        env:
+          TEST_RUNNER_WIDGET_IMAGES: ${{ runner.temp }}/widget
+        run: |
+          xcodebuild test-without-building -workspace Runner.xcworkspace -scheme Runner \
+            -destination "id=$PHONE" -parallel-testing-enabled NO -only-testing:WeekWidgetUITests \
+            -retry-tests-on-failure -test-iterations 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: widget-ios
+          path: ${{ runner.temp }}/widget

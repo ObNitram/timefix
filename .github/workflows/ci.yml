@@ -245,7 +245,7 @@ jobs:
         run: python3 .github/scripts/alarms_on_emulator.py apk/app-debug.apk 5080 screenshots
       - name: Logs
         if: failure()
-        run: tail -100 "$RUNNER_TEMP/server.log" "$RUNNER_TEMP/emulator.log"
+        run: tail -n 100 -- "$RUNNER_TEMP/server.log" "$RUNNER_TEMP/emulator.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

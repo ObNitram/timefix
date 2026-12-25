@@ -81,6 +81,10 @@ def shown(text):
     return next((n for n in nodes() if text.lower() in label(n).lower()), None)
 
 
+def text_fields():
+    return [n for n in nodes() if n.get('class') == 'android.widget.EditText']
+
+
 def tap(node):
     x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.get('bounds')))
     shell(f'input tap {(x1 + x2) // 2} {(y1 + y2) // 2}')
@@ -188,10 +192,10 @@ def sign_in():
     print('Sign in on the first screen', flush=True)
     open_app()
     tap_on('Connect to my TimeFix server', 120)
-    fields = wait_for('three fields', lambda: (f := [n for n in nodes() if n.get('class') == 'android.widget.EditText'])
-                      and len(f) == 3 and f)
-    for field, text in zip(fields, (f'http://10.0.2.2:{PORT}', *LOGIN)):
-        tap(field)
+    for i, text in enumerate((f'http://10.0.2.2:{PORT}', *LOGIN)):
+        # They move when a warning appears under the address.
+        time.sleep(2)
+        tap(wait_for(f'field {i + 1}', lambda: len(f := text_fields()) == 3 and [f[i]])[0])
         time.sleep(1)
         shell(f"input text '{text}'")
     screenshot('1-sign-in')

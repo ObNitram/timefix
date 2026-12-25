@@ -10,7 +10,7 @@ import time
 from datetime import timedelta
 
 from alarms_on_emulator import add_event, planned
-from emulator import (APK, APP, adb, become_root, close_app, now, open_app, prepare_phone, put_event,
+from emulator import (APK, APP, adb, become_root, close_app, label, nodes, now, open_app, prepare_phone, put_event,
                       refresh_in_background, running, shell, shown, sign_in, wait_for)
 
 MODE, ROUNDS = sys.argv[4], int(sys.argv[5])
@@ -26,6 +26,8 @@ def show(title, command, lines=400):
 def report():
     pid = running()
     print('  process:', pid or 'none', flush=True)
+    print('  screen:', [label(n).strip()[:80] for n in nodes() if label(n).strip()][:40], flush=True)
+    print(shell('dumpsys window | grep -E "mCurrentFocus|mFocusedApp"', check=False), flush=True)
     if pid:
         show('native stacks', f'debuggerd -b {pid}', 3000)
         shell('rm -f /data/anr/*', check=False)
@@ -87,6 +89,7 @@ for i in range(ROUNDS):
         else:
             shell(f'am start -n {APP}/.MainActivity')
             while not shown('Open menu'):
+                time.sleep(1)
                 if time.time() - start > 30:
                     problem = 'BLANK'
                     break

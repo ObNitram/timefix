@@ -3,6 +3,8 @@ import 'package:timefix/core/date_utils.dart';
 import 'package:timefix/ui/navigation.dart';
 import 'package:timefix/ui/views/week/grid_block.dart';
 
+import '../helpers.dart';
+
 void main() {
   DateTime at(int day, int hour, [int minute = 0]) => DateTime(2026, 11, day, hour, minute);
 
@@ -63,6 +65,22 @@ void main() {
       expect(GridHandle.end.resize(block, 3).end, at(11, 0));
     });
   });
+
+  test('an event that ends when a day starts at 1:00 ends at midnight', () {
+    for (final late in lateDays) {
+      DateTime eve(int hour, [int days = 0]) => DateTime(late.year, late.month, late.day - 1 + days, hour);
+      final block = GridBlock(start: eve(22), end: late);
+      expect(GridHandle.end.resize(block, -30).end, eve(23).add(const Duration(minutes: 30)));
+      expect(GridHandle.end.resize(block, 3).end, late);
+      expect(moveSpan(eve(22), late, days: 0, minutes: -60), (start: eve(21), end: eve(23)));
+      expect(moveSpan(eve(22), late, days: 1, minutes: 0), (start: eve(22, 1), end: eve(24, 1)));
+      expect(moveSpan(eve(22), late, days: -1, minutes: 0), (start: eve(22, -1), end: eve(0)));
+      // Two hours, without the one that is skipped.
+      expect(moveSpan(eve(22), late, days: 0, minutes: 60), (start: eve(23), end: eve(26)));
+      // And the other way.
+      expect(moveSpan(eve(22, -1), eve(0), days: 1, minutes: 0), (start: eve(22), end: late));
+    }
+  }, skip: noLateDays);
 
   test('a new event starts at the next full hour, or in the morning of another day', () {
     final now = at(10, 11, 20);

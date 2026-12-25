@@ -8,6 +8,8 @@ import 'package:timefix/domain/models.dart';
 import 'package:timefix/domain/occurrences.dart';
 import 'package:timefix/ui/home_widget/week_snapshot.dart';
 
+import '../helpers.dart';
+
 const _work = CalendarInfo(id: 'work', sourceId: 's', name: 'Travail', color: Color(0xFF039BE5));
 const _home = CalendarInfo(id: 'home', sourceId: 's', name: 'Perso', color: Color(0xFFF6BF26));
 
@@ -101,12 +103,6 @@ void main() {
     }
   });
 
-  // In Chile, in Lebanon or in the Azores, clocks go from midnight to 1:00.
-  final lateDays = [
-    for (var day = DateTime(2026); day.year < 2028; day = dayFrom(day, 1))
-      if (day.hour != 0) day,
-  ];
-
   test('a day that starts at 1:00 is like the others', () {
     for (final late in lateDays) {
       final before = dayFrom(late, -60);
@@ -127,7 +123,7 @@ void main() {
         }
       }
     }
-  }, skip: lateDays.isEmpty ? 'Clocks do not change at midnight in this time zone' : false);
+  }, skip: noLateDays);
 
   test('overlapping events share the width of the day', () {
     final week = _weekOf(_snapshot(_example), '2026-11-09');

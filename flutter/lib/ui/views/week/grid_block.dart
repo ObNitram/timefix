@@ -55,9 +55,10 @@ enum GridHandle {
     if (minutes.abs() * 2 < snapMinutes) return (start: block.start, end: block.end);
     final edge = this == start ? block.start : block.end;
     // An event that ends at midnight ends at the bottom of its last day.
-    final day = this == end && edge == dateOnly(edge) ? dayFrom(edge, -1) : dateOnly(edge);
-    final minute = daysBetween(day, edge) * 24 * 60 + edge.hour * 60 + edge.minute + minutes;
-    return resizeSpan(block.start, block.end, day: day, minute: minute, atStart: this == start);
+    final (day, minute) = this == end && _isMidnight(edge)
+        ? (dayFrom(edge, -1), 24 * 60)
+        : (dateOnly(edge), edge.hour * 60 + edge.minute);
+    return resizeSpan(block.start, block.end, day: day, minute: minute + minutes, atStart: this == start);
   }
 }
 
@@ -94,7 +95,11 @@ final gridBlockProvider = NotifierProvider<GridBlockController, GridBlock?>(Grid
   final from = start.hour * 60 + start.minute;
   final to = minutes.abs() * 2 < snapMinutes ? from : _snap(from + minutes, max: 24 * 60 - snapMinutes);
   final newStart = DateTime(start.year, start.month, start.day + days, 0, to);
-  final newEnd = DateTime(end.year, end.month, end.day + days, end.hour, end.minute + to - from);
+  // A midnight that is 1:00 on the clock, except to go past the skipped hour.
+  final last = end.isAfter(start) && _isMidnight(end) && (days != 0 || to <= from)
+      ? 0
+      : end.hour * 60 + end.minute;
+  final newEnd = DateTime(end.year, end.month, end.day + days, 0, last + to - from);
   // The hour skipped by summer time can swallow a short event.
   return newEnd.isAfter(newStart) || !end.isAfter(start)
       ? (start: newStart, end: newEnd)
@@ -119,6 +124,10 @@ final gridBlockProvider = NotifierProvider<GridBlockController, GridBlock?>(Grid
   final earliest = start.add(shortest);
   return (start: start, end: edge.isBefore(earliest) ? earliest : edge);
 }
+
+/// Whether an event that ends at [end] lasts until the end of the day before.
+/// It may be 1:00 on the clock: see [dayFrom].
+bool _isMidnight(DateTime end) => end == dateOnly(end);
 
 int _snap(int minute, {required int max}) =>
     ((minute / snapMinutes).round() * snapMinutes).clamp(0, max);

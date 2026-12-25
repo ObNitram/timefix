@@ -418,13 +418,19 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     final event = await ref.read(repositoryProvider).getEvent(eventId);
     final navigator = appNavigatorKey.currentState;
     if (event == null || navigator == null) return false;
-    if (event.allDay && day != null && start != dateOnly(start)) {
-      // The widget was written in another time zone, where the same days start
-      // at another moment.
+    // The widget may have been written in another time zone, where the same days
+    // start at another moment, or before a change of the event.
+    if (event.allDay && !event.isRecurring) {
+      (start, end) = (event.start, event.end);
+    } else if (event.allDay && day != null) {
       int distance((DateTime, DateTime) times) => times.$1.difference(start).inMinutes.abs();
-      final times = const RecurrenceExpander().occurrences(event, dayRange(day))
+      final times = [...const RecurrenceExpander().occurrences(event, dayRange(day))]
         ..sort((a, b) => distance(a).compareTo(distance(b)));
-      (start, end) = times.firstOrNull ?? (dateOnly(day), dayFrom(day, 1));
+      if (times.isNotEmpty) {
+        (start, end) = times.first;
+      } else if (start != dateOnly(start)) {
+        (start, end) = (dateOnly(day), dayFrom(day, 1));
+      }
     }
     final calendar = (await ref.read(calendarsProvider.future)).where((c) => c.id == event.calendarId).firstOrNull;
     final occurrence = EventOccurrence(

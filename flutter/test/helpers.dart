@@ -25,6 +25,17 @@ import 'fakes/fake_google_gateway.dart';
 
 export 'fakes/fake_google_gateway.dart';
 
+/// Days that start at 1:00 in the time zone of this machine: in Chile, in
+/// Lebanon or in the Azores, clocks go forward at midnight.
+final lateDays = [
+  for (var day = DateTime(2026); day.year < 2028; day = dayFrom(day, 1))
+    if (day.hour != 0) day,
+];
+
+/// For the tests that need [lateDays].
+final Object noLateDays =
+    lateDays.isEmpty ? 'Clocks do not change at midnight in this time zone' : false;
+
 /// Loads the real Roboto and Material Icons fonts: the letters of the default
 /// test font are all squares of the same width.
 Future<void> loadAppFonts() async {

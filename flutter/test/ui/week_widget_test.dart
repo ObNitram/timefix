@@ -214,28 +214,51 @@ void main() {
 
     testWidgets('on a whole day opens this day, even after a journey', (tester) async {
       final repository = await start(tester, prefs: {'onboardingDone': true});
-      for (final rule in ['DAILY', 'WEEKLY']) {
+      for (final (rule, days) in [('DAILY', 1), ('WEEKLY', 1), ('WEEKLY', 3)]) {
         await repository.upsertEvent(CalendarEvent(
-            id: rule,
+            id: '$rule $days',
             calendarId: 'local:sport',
             title: rule,
             start: DateTime(2026, 7, 7),
-            end: DateTime(2026, 7, 8),
+            end: DateTime(2026, 7, 7 + days),
             allDay: true,
             rrule: 'FREQ=$rule'));
         // The widget was written where this day starts earlier, then later.
-        for (final shift in [const Duration(hours: -9), Duration.zero, const Duration(hours: 13)]) {
+        for (final shift in [for (final hours in [-24, -9, 0, 13, 24]) Duration(hours: hours)]) {
           await open(tester, {
             'kind': 'event',
-            'id': rule,
+            'id': '$rule $days',
             'start': DateTime(2026, 7, 28).add(shift).millisecondsSinceEpoch,
-            'end': DateTime(2026, 7, 29).add(shift).millisecondsSinceEpoch,
+            'end': DateTime(2026, 7, 28 + days).add(shift).millisecondsSinceEpoch,
             'day': '2026-07-28',
           });
           final details = tester.widget<EventDetailsScreen>(find.byType(EventDetailsScreen));
-          expect((details.occurrence.start, details.occurrence.end), (DateTime(2026, 7, 28), DateTime(2026, 7, 29)),
-              reason: '$rule $shift');
+          expect((details.occurrence.start, details.occurrence.end),
+              (DateTime(2026, 7, 28), DateTime(2026, 7, 28 + days)),
+              reason: '$rule $days $shift');
         }
+      }
+    });
+
+    testWidgets('on an event moved since then opens it', (tester) async {
+      final repository = await start(tester, prefs: {'onboardingDone': true});
+      await repository.upsertEvent(CalendarEvent(
+          id: 'moved',
+          calendarId: 'local:sport',
+          title: 'Déplacé',
+          start: DateTime(2026, 7, 30),
+          end: DateTime(2026, 7, 31),
+          allDay: true));
+      for (final hour in [0, 10]) {
+        await open(tester, {
+          'kind': 'event',
+          'id': 'moved',
+          'start': DateTime(2026, 7, 28, hour).millisecondsSinceEpoch,
+          'end': DateTime(2026, 7, 29, hour).millisecondsSinceEpoch,
+          'day': '2026-07-28',
+        });
+        expect(find.byType(EventDetailsScreen), findsOneWidget);
+        expect(find.textContaining('30 juillet'), findsWidgets);
       }
     });
 

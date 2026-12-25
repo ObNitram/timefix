@@ -147,6 +147,29 @@ void main() {
     expect(changed.exdates, isEmpty);
   });
 
+  test('"this and following" to a date that the rule does not give adds no occurrence', () {
+    // The last weekday of each month, six times.
+    for (final allDay in [false, true]) {
+      final master = series('FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;COUNT=6',
+              start: allDay ? DateTime(2026, 1, 30) : DateTime(2026, 1, 30, 9))
+          .copyWith(allDay: allDay);
+      final slot = allDay ? DateTime(2026, 3, 31) : DateTime(2026, 3, 31, 9);
+      final split = splitSeries(
+          master: master,
+          overrides: const [],
+          occurrenceStart: slot,
+          edited: movedTo(master, DateTime(2026, 3, 27, slot.hour)));
+      final range = (DateTime(2026), DateTime(2027));
+      expect(
+          [
+            for (final s in [split.ended.master, split.following.master])
+              for (final d in starts(s, range.$1, range.$2)) (d.month, d.day),
+          ],
+          [(1, 30), (2, 27), (3, 27), (4, 30), (5, 29), (6, 30)],
+          reason: '${split.following.master.rrule}');
+    }
+  });
+
   test('moves keep the wall-clock time across DST', () {
     // Moved by one hour on the day of an occurrence after a DST change.
     final shifted = shiftLikeMove(DateTime(2026, 3, 2, 9), DateTime(2026, 4, 6, 9), DateTime(2026, 4, 6, 10));

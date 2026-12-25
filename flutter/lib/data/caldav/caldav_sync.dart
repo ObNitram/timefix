@@ -208,8 +208,8 @@ class CalDavSync {
         if (!e.isNew && states[i].resource?.ics != e.from) throw CalDavConflictException();
       }
       for (final (i, e) in edits.indexed) {
-        if (e.ics == null && (states[i].pending?.neverSent ?? false)) {
-          await _replaceInQueue(txn, e.ref, created);
+        if (states[i].pending case final pending? when e.ics == null && pending.isNew) {
+          await _replaceInQueue(txn, pending, created);
         }
       }
       await txn.write([
@@ -424,14 +424,22 @@ class CalDavSync {
     }
   }
 
-  /// The new resource [gone] will never be sent. What waited for it now waits
-  /// for [by], where its events went.
+  /// The new resource [gone] is deleted before the server confirmed it. What
+  /// waited for it now waits for the resources its events went to: [by], and
+  /// those it was already waiting for.
   static Future<void> _replaceInQueue(
-      ResourceTransaction txn, ResourceRef gone, List<ResourceRef> by) async {
+      ResourceTransaction txn, PendingChange gone, List<ResourceRef> by) async {
     for (final other in await txn.pendingChanges()) {
-      if (!other.createdWith.contains(gone)) continue;
+      if (!other.createdWith.contains(gone.ref)) continue;
       await _changePendingIn(
-          txn, other.ref, (p) => p.withCreatedWith([...p.createdWith.where((r) => r != gone), ...by]));
+          txn,
+          other.ref,
+          (p) => p.withCreatedWith([
+                // Maybe on the server: still one of its copies.
+                ...p.createdWith.where((r) => r != gone.ref || !gone.neverSent),
+                ...gone.createdWith,
+                ...by,
+              ]));
     }
   }
 
@@ -457,7 +465,15 @@ class CalDavSync {
         // moved or cut: its other half, already sent, would now exist twice.
         final isOurs = same &&
             (pending.isNew || pending.createdWith.isEmpty || now.timesSent(state.content) > 1);
-        if (!isOurs) return (result: _Sent.conflict, theirs: theirs);
+        if (!isOurs) {
+          // An earlier attempt without an answer may be part of [theirs]: what
+          // it took out would then only exist in the copies. They are kept
+          // whatever the user chooses: twice is better than never.
+          if (pending.sent.any((s) => s != PendingChange.deletion)) {
+            await _changePending(state.ref, (p) => p.withCreatedWith(const []));
+          }
+          return (result: _Sent.conflict, theirs: theirs);
+        }
         await _accepted(state, theirs, etag: theirs?.etag);
       }
       return (result: _Sent.done, theirs: null);
@@ -531,7 +547,10 @@ class CalDavSync {
                 events: now.events,
                 pending: pending
                     .basedOn(etag ?? stored?.etag, isNew: sent.resource == null)
-                    .withSent([...pending.sent.where((s) => s != sent.content)])),
+                    .withSent([...pending.sent.where((s) => s != sent.content)])
+                    // The copies of the accepted change belong to it.
+                    .withCreatedWith(
+                        pending.createdWith.where((r) => !sent.pending!.createdWith.contains(r)))),
           ]);
           return;
         }
@@ -662,14 +681,11 @@ class CalDavSync {
   Future<void> _giveUp(PendingChange change, CalDavObject? theirs) =>
       repository.resourceTransaction((txn) async {
         await txn.write([_asOnServer(change.ref, theirs)]);
-        final copies = [...change.createdWith];
-        for (var i = 0; i < copies.length; i++) {
-          final state = await txn.read(copies[i]);
-          // A copy may have been moved or cut in turn.
-          copies.addAll(state.pending?.createdWith ?? const []);
-          if (state.resource != null) await txn.write([_deletionOf(state)]);
-        }
-        await _restoreSources(txn, {change.ref});
+        // [theirs] may be old when offline, and what waits is not downloaded.
+        await _compareAllNextTime(txn, change.ref.calendarId);
+        await _deleteCopies(txn, change.createdWith);
+        // The server has the new resource: its events did move there.
+        if (theirs == null) await _restoreSources(txn, {change.ref});
       });
 
   /// To call before [calendarIds] are removed from this device. An event moved
@@ -682,23 +698,72 @@ class CalDavSync {
               if (calendarIds.contains(c.ref.calendarId) && c.isNew && !c.deleted) c.ref,
           }));
 
+  /// Deletes the new resources [refs], made by an operation that is given up,
+  /// and those made from them. Returns all of them.
+  Future<List<ResourceRef>> _deleteCopies(ResourceTransaction txn, Iterable<ResourceRef> refs) async {
+    final copies = [...refs];
+    for (var i = 0; i < copies.length; i++) {
+      final state = await txn.read(copies[i]);
+      // A copy may have been moved or cut in turn.
+      copies.addAll(state.pending?.createdWith ?? const []);
+      if (state.resource != null) await txn.write([_deletionOf(state)]);
+      await _compareAllNextTime(txn, copies[i].calendarId);
+    }
+    return copies;
+  }
+
   /// The new resources [gone] will never be sent. The events moved or cut to
-  /// make them are given back: the next synchronisation downloads them as they
-  /// were. Returns their calendars.
-  static Future<Set<String>> _restoreSources(ResourceTransaction txn, Set<ResourceRef> gone) async {
+  /// make them are given back: they are again where they were before, or where
+  /// the server has them. Returns the calendars to synchronise.
+  Future<Set<String>> _restoreSources(ResourceTransaction txn, Set<ResourceRef> gone) async {
+    final all = await txn.pendingChanges();
+    List<ResourceRef> sourcesOf(ResourceRef ref) => [
+          for (final c in all)
+            if (c.createdWith.contains(ref)) c.ref,
+        ];
+    final unsent = {
+      for (final c in all)
+        if (c.isNew && !c.deleted) c.ref,
+    };
     final calendars = <String>{};
-    for (final other in await txn.pendingChanges()) {
-      if (gone.contains(other.ref) || !other.createdWith.any(gone.contains)) continue;
-      if (other.isNew && !other.deleted) {
-        // Not on the server either: what is left of it is still to send.
-        await _changePendingIn(
-            txn, other.ref, (p) => p.withCreatedWith(p.createdWith.where((r) => !gone.contains(r))));
-        continue;
+    final toGiveBack = [...gone];
+    final done = {...gone};
+    for (var i = 0; i < toGiveBack.length; i++) {
+      for (final ref in sourcesOf(toGiveBack[i])) {
+        if (!done.add(ref)) continue;
+        final state = await txn.read(ref);
+        final source = state.pending;
+        if (source == null) continue;
+        final others = source.createdWith.where((r) => !gone.contains(r)).toList();
+        final lastSent = source.sent.where((s) => s != PendingChange.deletion).lastOrNull;
+        if (source.isNew && lastSent != null) {
+          // Maybe on the server, as it was sent: before the copy was made, since
+          // a resource waits for its copies.
+          final whole = _edited(state, lastSent, 'local:${_uuid.v4()}');
+          await txn.write([
+            ResourceState(ref,
+                resource: whole.resource, events: whole.events, pending: whole.pending!.withCreatedWith(const [])),
+          ]);
+        } else if (source.isNew && sourcesOf(ref).isNotEmpty) {
+          // Itself a copy, never sent: its own source is given back instead.
+          if (state.resource != null) await txn.write([_deletionOf(state)]);
+          toGiveBack.add(ref);
+          continue;
+        } else if (source.isNew && !source.deleted) {
+          // Only known on this device: what is left of it is still to send.
+          await _changePendingIn(txn, ref, (p) => p.withCreatedWith(others));
+          continue;
+        } else {
+          await txn.write([ResourceState(ref, events: state.events)]);
+          await _compareAllNextTime(txn, ref.calendarId);
+        }
+        calendars.add(ref.calendarId);
+        // Its other copies hold events that are now there twice. After an
+        // attempt without an answer, this is only sure for the unsent ones.
+        // They are not given back too, in whatever order they are found.
+        done.addAll(await _deleteCopies(
+            txn, source.isNew || source.sent.isNotEmpty ? others.where(unsent.contains) : others));
       }
-      final state = await txn.read(other.ref);
-      await txn.write([ResourceState(other.ref, events: state.events)]);
-      await _compareAllNextTime(txn, other.ref.calendarId);
-      calendars.add(other.ref.calendarId);
     }
     return calendars;
   }

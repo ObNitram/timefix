@@ -81,7 +81,8 @@ class PendingChange {
   final String? theirsEtag;
 
   /// A resource created on this device that the server surely never heard of.
-  bool get neverSent => isNew && sent.isEmpty;
+  /// In a conflict, the server has it unless [theirsDeleted].
+  bool get neverSent => isNew && sent.isEmpty && (!conflict || theirsDeleted);
 
   int timesSent(String content) => sent.where((s) => s == content).length;
 

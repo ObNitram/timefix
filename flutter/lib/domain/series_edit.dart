@@ -370,8 +370,22 @@ class _SeriesEdit {
     final parts = Map.of(parsed.parts);
     final count = parsed.count;
     if (count != null && following) {
-      final left = count - instancesBefore(master, _before.start(_from)) + extraCount;
-      parts['COUNT'] = '${math.max(1, left)}';
+      final left = math.max(1, count - instancesBefore(master, _before.start(_from)) + extraCount);
+      final endless = edited.copyWith(
+          start: _after.start(start), end: _after.start(start), rrule: _withoutEnd(rule));
+      final next = RecurrenceExpander.ruleInstances(endless, from: start);
+      if (next.isEmpty || next.first == start) {
+        parts['COUNT'] = '$left';
+      } else {
+        // Programs do not agree on whether COUNT includes a start that the rule
+        // does not give: its result is undefined (RFC 5545 §3.8.5.3). The date
+        // of the last occurrence has a single meaning.
+        final last = left == 1 ? start : next.take(left - 1).lastOrNull ?? start;
+        parts
+          ..remove('COUNT')
+          ..['UNTIL'] = formatICalendarDate(last, _after);
+        return joinRrule(parts);
+      }
     }
     final until = _before.untilWall(parsed.until);
     final unchanged = _from == _to &&

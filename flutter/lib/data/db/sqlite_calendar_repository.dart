@@ -22,7 +22,7 @@ class SqliteCalendarRepository implements CalendarRepository {
 
   final Database _db;
 
-  static const _version = 4;
+  static const _version = 5;
 
   /// [shared]: false opens a connection of its own, which can be closed while
   /// another isolate of the app keeps using the database.
@@ -44,11 +44,13 @@ class SqliteCalendarRepository implements CalendarRepository {
           await _migrateToV2(db);
           await _migrateToV3(db);
           await _migrateToV4(db);
+          await _migrateToV5(db);
         },
         onUpgrade: (db, from, to) async {
           if (from < 2) await _migrateToV2(db);
           if (from < 3) await _migrateToV3(db);
           if (from < 4) await _migrateToV4(db);
+          if (from < 5) await _migrateToV5(db);
         },
       ),
     );
@@ -146,12 +148,7 @@ class SqliteCalendarRepository implements CalendarRepository {
     // Title, location and description in lower case without accents.
     batch.execute('ALTER TABLE events ADD COLUMN search_text TEXT');
     batch.execute('CREATE INDEX idx_events_remote ON events(calendar_id, remote_id)');
-    // With an index on `href` alone, SQLite prefers the one above and reads
-    // the whole calendar for each resource.
-    batch.execute('DROP INDEX IF EXISTS idx_events_href');
-    batch.execute('CREATE INDEX idx_events_resource ON events(calendar_id, href)');
     batch.execute('ALTER TABLE calendars ADD COLUMN collection_token TEXT');
-    batch.execute('ALTER TABLE calendars ADD COLUMN sent_since_sync TEXT');
     // One event row per modified occurrence, but a single text for the series:
     // it has its own table.
     batch.execute('''
@@ -199,6 +196,19 @@ class SqliteCalendarRepository implements CalendarRepository {
           whereArgs: [r['id']]);
     }
     await update.commit(noResult: true);
+  }
+
+  /// v5: what was sent since the last synchronisation. Some development builds
+  /// already have it in version 4.
+  static Future<void> _migrateToV5(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(calendars)');
+    if (columns.every((c) => c['name'] != 'sent_since_sync')) {
+      await db.execute('ALTER TABLE calendars ADD COLUMN sent_since_sync TEXT');
+    }
+    // With an index on `href` alone, SQLite prefers idx_events_remote and reads
+    // the whole calendar for each resource.
+    await db.execute('DROP INDEX IF EXISTS idx_events_href');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_events_resource ON events(calendar_id, href)');
   }
 
   Future<void> close() => _db.close();

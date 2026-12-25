@@ -76,6 +76,41 @@ void main() {
     });
   }
 
+  // Version 4 was never released, but some builds of it are installed: with the
+  // column or without it.
+  for (final complete in [true, false]) {
+    test('a version 4 database ${complete ? 'that is complete' : 'without the latest column'} is upgraded', () async {
+      final path = p.join(dir.path, 'v4.db');
+      final first = await SqliteCalendarRepository.open(factory: databaseFactoryFfi, path: path);
+      await first.upsertSource(const CalendarSource(id: 's', type: SourceType.caldav, name: 'S'));
+      await first.upsertCalendar(
+          const CalendarInfo(id: 'c', sourceId: 's', name: 'C', color: Color(0xFF010203), syncToken: 't1'));
+      await first.close();
+      final old = await databaseFactoryFfi.openDatabase(path);
+      if (!complete) {
+        await old.execute('ALTER TABLE calendars DROP COLUMN sent_since_sync');
+        await old.execute('DROP INDEX idx_events_resource');
+        await old.execute('CREATE INDEX idx_events_href ON events(href)');
+      }
+      await old.setVersion(4);
+      await old.close();
+
+      final repo = await SqliteCalendarRepository.open(factory: databaseFactoryFfi, path: path);
+      addTearDown(repo.close);
+      const markers = (ctag: 't2', syncToken: 'x', sent: {'a.ics'});
+      final read = await repo.resourceTransaction((txn) async {
+        await txn.setMarkers('c', markers);
+        return txn.markers('c');
+      });
+      expect([read!.ctag, read.syncToken, read.sent], ['t2', 'x', {'a.ics'}]);
+      final db = await databaseFactoryFfi.openDatabase(path, options: OpenDatabaseOptions(singleInstance: false));
+      addTearDown(db.close);
+      final indexes = (await db.rawQuery('PRAGMA index_list(events)')).map((r) => r['name']);
+      expect(indexes, contains('idx_events_resource'));
+      expect(indexes, isNot(contains('idx_events_href')));
+    });
+  }
+
   test('new event fields survive a round trip', () async {
     final repo = await SqliteCalendarRepository.open(
         factory: databaseFactoryFfi, path: p.join(dir.path, 'new.db'));

@@ -10,6 +10,7 @@ services:
       ReverseProxy__Enabled: "true"
     # Only reachable through Caddy.
     ports: !reset []
+    networks: [default, proxy]
 
   caddy:
     image: caddy:2.11-alpine
@@ -18,6 +19,7 @@ services:
       driver: local # deletes its oldest lines, unlike the default one
     depends_on:
       - server
+    networks: [proxy]
     environment:
       TIMEFIX_DOMAIN: ${TIMEFIX_DOMAIN:?Set TIMEFIX_DOMAIN in .env}
     volumes:
@@ -30,9 +32,10 @@ services:
       - "443:443/udp"
 
 # Without IPv6 here, Docker gives the same address to all the IPv6 clients, and
-# one of them could lock the accounts of the others.
+# one of them could lock the accounts of the others. A network apart: changing
+# the one of the database would cut it from a server installed without HTTPS.
 networks:
-  default:
+  proxy:
     enable_ipv6: ${TIMEFIX_IPV6:-true}
 
 volumes:

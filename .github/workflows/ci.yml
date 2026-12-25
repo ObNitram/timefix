@@ -85,23 +85,25 @@ jobs:
           [ "$(docker compose exec -T server id -u)" -gt 0 ]
       - name: The same server behind the HTTPS proxy
         env:
-          COMPOSE_FILE: ${{ matrix.compose }}:docker-compose.https.yml
+          COMPOSE_FILE: ${{ matrix.compose }}:docker-compose.https.yml:ci-ports.yml
           TIMEFIX_DOMAIN: localhost
         run: |
+          # Port 443 of the runner is already used.
+          printf 'services:\n  caddy:\n    ports: !override ["8443:443"]\n' > ci-ports.yml
           docker compose config --quiet
           docker compose up --detach
-          ../.github/scripts/check-server.sh https://localhost
+          ../.github/scripts/check-server.sh https://localhost:8443
           if curl --silent --max-time 5 http://127.0.0.1:8080/health; then
             echo 'The server can still be reached without the proxy'; exit 1
           fi
       - name: A lost password can be replaced
         env:
-          COMPOSE_FILE: ${{ matrix.compose }}:docker-compose.https.yml
+          COMPOSE_FILE: ${{ matrix.compose }}:docker-compose.https.yml:ci-ports.yml
           TIMEFIX_DOMAIN: localhost
         run: |
           new=$(docker compose exec -T server dotnet TimeFix.Server.dll reset-password admin |
             sed -n "s/^New password of 'admin': //p")
-          TIMEFIX_ADMIN_PASSWORD=$new ../.github/scripts/check-server.sh https://localhost
+          TIMEFIX_ADMIN_PASSWORD=$new ../.github/scripts/check-server.sh https://localhost:8443
       - name: Logs
         if: failure()
         env:

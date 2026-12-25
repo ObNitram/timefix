@@ -140,9 +140,24 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(zone, null));
     final updates = widget.updates.length;
     final asked = await withServer(tester,
-        () => RefreshHandshake.ask(RefreshHandshake.app, message: false, timeout: const Duration(seconds: 5)));
+        () => RefreshHandshake.ask(RefreshHandshake.app, message: [false, 'fr'], timeout: const Duration(seconds: 5)));
     expect((asked, tz.local.name), (true, 'Asia/Tokyo'));
     expect(widget.updates.length, greaterThan(updates));
+    await tester.pump(_soon);
+  });
+
+  testWidgets('takes the new language of the phone while the app is hidden', (tester) async {
+    final widget = _FakeWidget(tester);
+    await start(tester);
+    await tester.pump(_soon);
+    expect(widget.titles('2026-07-20'), isNotEmpty);
+    leaveApp(tester);
+    await withServer(tester,
+        () => RefreshHandshake.ask(RefreshHandshake.app, message: [false, 'en'], timeout: const Duration(seconds: 5)));
+    // Weeks start on Sunday in English.
+    expect(widget.titles('2026-07-19'), isNotEmpty);
+    returnToApp(tester);
+    await tester.pumpAndSettle();
     await tester.pump(_soon);
   });
 
@@ -195,6 +210,43 @@ void main() {
       expect(find.byType(EventDetailsScreen), findsNothing);
       expect(appContainer.read(focusedDateProvider), DateTime(2026, 7, 23));
       expect(appContainer.read(activeViewProvider), CalendarViewMode.day);
+    });
+
+    testWidgets('on a whole day opens this day, even after a journey', (tester) async {
+      final repository = await start(tester, prefs: {'onboardingDone': true});
+      for (final rule in ['DAILY', 'WEEKLY']) {
+        await repository.upsertEvent(CalendarEvent(
+            id: rule,
+            calendarId: 'local:sport',
+            title: rule,
+            start: DateTime(2026, 7, 7),
+            end: DateTime(2026, 7, 8),
+            allDay: true,
+            rrule: 'FREQ=$rule'));
+        // The widget was written where this day starts earlier, then later.
+        for (final shift in [const Duration(hours: -9), Duration.zero, const Duration(hours: 13)]) {
+          await open(tester, {
+            'kind': 'event',
+            'id': rule,
+            'start': DateTime(2026, 7, 28).add(shift).millisecondsSinceEpoch,
+            'end': DateTime(2026, 7, 29).add(shift).millisecondsSinceEpoch,
+            'day': '2026-07-28',
+          });
+          final details = tester.widget<EventDetailsScreen>(find.byType(EventDetailsScreen));
+          expect((details.occurrence.start, details.occurrence.end), (DateTime(2026, 7, 28), DateTime(2026, 7, 29)),
+              reason: '$rule $shift');
+        }
+      }
+    });
+
+    testWidgets('closes the menu', (tester) async {
+      await start(tester, prefs: {'onboardingDone': true});
+      tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+      await tester.pumpAndSettle();
+      expect(find.byType(Drawer), findsOneWidget);
+      await open(tester, {'kind': 'day', 'day': '2026-07-23'});
+      expect(find.byType(Drawer), findsNothing);
+      expect(find.byType(WeekView), findsOneWidget);
     });
 
     testWidgets('does not throw away an event being written', (tester) async {

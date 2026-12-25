@@ -20,6 +20,10 @@ final canPinWeekWidgetProvider =
 
 final weekWidgetProvider = Provider<WeekWidget>(WeekWidget.new);
 
+/// The language the app is shown in, found out without its screen.
+Locale appLocale() => basicLocaleListResolution(
+    WidgetsBinding.instance.platformDispatcher.locales, AppLocalizations.supportedLocales);
+
 /// Keeps the home-screen widget up to date with the events and the settings.
 class WeekWidget {
   WeekWidget(this._ref);
@@ -30,13 +34,9 @@ class WeekWidget {
   /// Updates follow one another, so that the last one asked for, which has the
   /// latest events, is the last one written.
   ///
-  /// [locale] is that of the app. Without a screen to read it from, it is
-  /// found out in the same way.
+  /// [locale] is that of the app.
   Future<void> update({Locale? locale}) {
-    final update = _last.then((_) => _write(
-        locale ??
-            basicLocaleListResolution(
-                WidgetsBinding.instance.platformDispatcher.locales, AppLocalizations.supportedLocales)));
+    final update = _last.then((_) => _write(locale ?? appLocale()));
     _last = update.then((_) {}, onError: (_) {});
     return update;
   }

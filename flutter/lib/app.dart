@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/date_utils.dart';
 import 'core/time_zone.dart';
 import 'data/platform/launch_intents.dart';
 import 'data/reminders/refresh_handshake.dart';
 import 'data/reminders/reminder_platform.dart';
 import 'data/reminders/reminder_service.dart';
 import 'domain/models.dart';
+import 'domain/recurrence.dart';
 import 'domain/reminders.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'state/clock.dart';
@@ -70,6 +72,8 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   Timer? _rescheduleDebounce;
   Timer? _foregroundRing;
   Timer? _widgetUpdate;
+
+  /// Language of the home-screen widget: that of the app.
   Locale? _locale;
   ReminderService? _service;
   late final RefreshHandshake _presence;
@@ -97,12 +101,15 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     // While the app runs, the background refresh asks it to do the work.
-    _presence = RefreshHandshake.listen(RefreshHandshake.app, (sync) async {
+    _presence = RefreshHandshake.listen(RefreshHandshake.app, (message) async {
+      final [sync as bool, language as String] = message! as List<Object?>;
+      // Android does not tell a hidden app that the language has changed.
+      _locale = Locale(language);
       // The phone may have changed time zone since the app left the screen.
       final moved = await refreshDeviceTimeZone();
       if (!mounted) return;
       if (moved) ref.read(dataRevisionProvider.notifier).bump();
-      if (sync == true) await ref.read(syncControllerProvider.notifier).syncAll();
+      if (sync) await ref.read(syncControllerProvider.notifier).syncAll();
       await ref.read(reminderServiceProvider).reschedule();
       // Now: the system may suspend the app as soon as the work is done.
       if (mounted) await _updateWidget();
@@ -180,7 +187,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     _widgetUpdate?.cancel();
     _widgetUpdate = null;
     try {
-      await ref.read(weekWidgetProvider).update(locale: Localizations.localeOf(context));
+      await ref.read(weekWidgetProvider).update(locale: _locale);
     } catch (e, stack) {
       // The app itself works without its widget.
       FlutterError.reportError(FlutterErrorDetails(exception: e, stack: stack, library: 'timefix'));
@@ -368,7 +375,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
         _showDay(request.day, week: request.week);
       case OpenEventRequest():
         _backToCalendar(navigator);
-        unawaited(_showEvent(request.eventId, request.start, request.end).then((shown) {
+        unawaited(_showEvent(request.eventId, request.start, request.end, day: request.day).then((shown) {
           final day = request.day;
           if (!shown && day != null && mounted) _showDay(day);
         }));
@@ -380,9 +387,11 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     week ? view.openWeek(day) : view.openDay(day);
   }
 
-  /// Closes what was opened over the calendar, except an unsaved event.
-  void _backToCalendar(NavigatorState navigator) => navigator.popUntil((route) =>
-      route.isFirst || route.popDisposition == RoutePopDisposition.doNotPop);
+  /// Closes what was opened over the calendar, the menu included, except an
+  /// unsaved event.
+  void _backToCalendar(NavigatorState navigator) => navigator.popUntil((route) => route.isFirst
+      ? !route.willHandlePopInternally
+      : route.popDisposition == RoutePopDisposition.doNotPop);
 
   /// Opens the editor for an event proposed by another app or a file.
   void _openNewEvent(NavigatorState navigator, NewEventRequest request) {
@@ -404,11 +413,19 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
       _showEvent(alert.eventId, alert.start, alert.end);
 
   /// Opens the details of an occurrence. False when its event does not exist
-  /// any more.
-  Future<bool> _showEvent(String eventId, DateTime start, DateTime end) async {
+  /// any more. [day] is a day of the occurrence.
+  Future<bool> _showEvent(String eventId, DateTime start, DateTime end, {DateTime? day}) async {
     final event = await ref.read(repositoryProvider).getEvent(eventId);
     final navigator = appNavigatorKey.currentState;
     if (event == null || navigator == null) return false;
+    if (event.allDay && day != null && start != dateOnly(start)) {
+      // The widget was written in another time zone, where the same days start
+      // at another moment.
+      int distance((DateTime, DateTime) times) => times.$1.difference(start).inMinutes.abs();
+      final times = const RecurrenceExpander().occurrences(event, dayRange(day))
+        ..sort((a, b) => distance(a).compareTo(distance(b)));
+      (start, end) = times.firstOrNull ?? (dateOnly(day), dayFrom(day, 1));
+    }
     final calendar = (await ref.read(calendarsProvider.future)).where((c) => c.id == event.calendarId).firstOrNull;
     final occurrence = EventOccurrence(
       event: event,

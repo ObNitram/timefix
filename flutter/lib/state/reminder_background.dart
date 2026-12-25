@@ -40,7 +40,10 @@ Duration get _syncTime => Platform.isIOS ? const Duration(seconds: 18) : const D
 Future<void> _run({required bool sync}) async {
   // The app is running (in the background too): it owns the data and the
   // alarms, and does the work itself.
-  if (await RefreshHandshake.ask(RefreshHandshake.app, message: sync, timeout: _syncTime * 1.2)) return;
+  if (await RefreshHandshake.ask(RefreshHandshake.app,
+      message: [sync, appLocale().languageCode], timeout: _syncTime * 1.2)) {
+    return;
+  }
   final done = Completer<void>();
   final presence = RefreshHandshake.listen(RefreshHandshake.job, (_) => done.future);
   try {

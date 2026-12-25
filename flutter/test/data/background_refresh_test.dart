@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
@@ -8,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:timefix/data/calendar_repository.dart';
+import 'package:timefix/data/credentials.dart';
 import 'package:timefix/data/db/sqlite_calendar_repository.dart';
 import 'package:timefix/data/reminders/refresh_handshake.dart';
 import 'package:timefix/data/reminders/reminder_platform.dart';
@@ -20,7 +23,20 @@ import 'package:timefix/state/reminder_providers.dart';
 import 'package:timefix/state/settings.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
+import '../fakes/fake_caldav_server.dart';
 import '../helpers.dart';
+
+/// An iPhone that was not unlocked since it started (errSecInteractionNotAllowed).
+class _LockedPhone extends InMemoryCredentialStore {
+  bool locked = false;
+
+  @override
+  Future<String?> read(String key) => locked
+      ? throw PlatformException(
+          code: 'Unexpected security result code',
+          message: 'Code: -25308, Message: User interaction is not allowed.')
+      : super.read(key);
+}
 
 /// Android cannot sign in to Google while the app is closed.
 class _SignedOutGoogle extends FakeGoogleGateway {
@@ -76,6 +92,56 @@ void main() {
       await refreshInBackground(container, sync: true, syncTime: const Duration(seconds: 5));
       expect((await repository.getSource('google'))!.lastError, 'Session expirée');
     });
+  });
+
+  test('a phone that gives no password yet is not an error of the account', () async {
+    tzdata.initializeTimeZones();
+    SharedPreferences.setMockInitialValues({});
+    final server = FakeCalDavServer()..addCalendar('home', 'Perso');
+    final repository = InMemoryCalendarRepository();
+    final credentials = _LockedPhone();
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+      repositoryProvider.overrideWithValue(repository),
+      credentialStoreProvider.overrideWithValue(credentials),
+      calDavClientFactoryProvider.overrideWithValue(server.client),
+      googleGatewayProvider.overrideWithValue(FakeGoogleGateway()),
+      reminderPlatformProvider.overrideWithValue(FakeReminderPlatform()),
+    ]);
+    addTearDown(container.dispose);
+    await container
+        .read(syncServiceProvider)
+        .addCalDavAccount(serverUrl: server.host, username: server.user, password: server.password);
+    Future<String?> errorAfterRefresh() async {
+      await refreshInBackground(container, sync: true, syncTime: const Duration(seconds: 5));
+      return (await repository.getSources()).single.lastError;
+    }
+
+    credentials.locked = true;
+    expect(await errorAfterRefresh(), isNull);
+    // A real error is still shown.
+    credentials.locked = false;
+    server.password = 'changed';
+    expect(await errorAfterRefresh(), isNotNull);
+  });
+
+  test('on iOS, passwords can be read while the phone is locked', () async {
+    final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    final levels = <String, Object?>{};
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      levels[call.method] = ((call.arguments as Map)['options'] as Map)['accessibility'];
+      return null;
+    });
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    const store = SecureCredentialStore();
+    await store.write('key', 'password');
+    await store.read('key');
+    expect(levels, {'write': 'first_unlock', 'read': 'first_unlock'});
   });
 
   group('the app and the background refresh take turns', () {

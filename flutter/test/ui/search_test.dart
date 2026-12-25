@@ -60,6 +60,20 @@ void main() {
     expect(find.text('Lundi 1 juin'), findsOneWidget);
   });
 
+  testWidgets('a long series shows the last of its many occurrences', (tester) async {
+    final repo = await phoneRepository([
+      event('1', 'Cachet à durée fixe', DateTime(2010, 1, 1, 9), rrule: 'FREQ=DAILY;UNTIL=20191231T235959'),
+      event('2', 'Cachet compté', DateTime(2010, 1, 1, 10), rrule: 'FREQ=DAILY;COUNT=5000'),
+      event('3', 'Cachet unique', DateTime(1998, 3, 4, 11)),
+    ]);
+    await pumpApp(tester, repository: repo);
+    await openScreen(tester, const SearchScreen());
+    await search(tester, 'cachet');
+    expect(find.text('Mardi 31 décembre 2019'), findsOneWidget);
+    expect(find.text('Samedi 9 septembre 2023'), findsOneWidget);
+    expect(find.text('Mercredi 4 mars 1998'), findsOneWidget);
+  });
+
   testWidgets('results follow the changes made to the events', (tester) async {
     final repo = await phoneRepository([event('1', 'Dentiste', DateTime(2026, 7, 21, 14))]);
     await pumpApp(tester, repository: repo);

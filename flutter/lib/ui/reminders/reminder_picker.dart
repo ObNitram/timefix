@@ -213,6 +213,7 @@ class _CustomDelayDialogState extends State<_CustomDelayDialog> {
     };
     final value = _value;
     return AlertDialog(
+      scrollable: true,
       title: Text(l10n.reminderCustomTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,

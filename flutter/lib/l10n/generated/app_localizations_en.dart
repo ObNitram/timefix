@@ -982,6 +982,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorRestoreChanges => 'Restore my changes';
 
   @override
+  String get editorSaveAsNew => 'Save to create a new event with your changes.';
+
+  @override
   String guestCount(num count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.compact(
       locale: localeName,
@@ -1324,6 +1327,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errorReadOnly => 'This calendar is read only.';
+
+  @override
+  String get errorSeriesCannotFollow =>
+      'The whole series cannot move to this date. Change only this event, or change how it repeats.';
 
   @override
   String get errorGoogleUnavailable =>

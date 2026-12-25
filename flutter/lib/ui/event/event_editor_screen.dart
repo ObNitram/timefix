@@ -76,6 +76,10 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   /// a conflict replaced them by the server's version.
   ({EventDraft draft, EventDraft base})? _setAside;
 
+  /// What happened to the event the user was changing, when it cannot be saved
+  /// any more: their changes are now those of a new event.
+  String? _gone;
+
   /// False until the user changes the reminders: new events then follow the
   /// default reminders of the all-day / timed mode.
   bool _remindersTouched = false;
@@ -207,11 +211,14 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
 
   Future<void> _pickDate({required bool isStart}) async {
     final times = _draft.times;
+    final current = localDay(isStart ? times.start : times.end);
+    final first = DateTime(1900), last = DateTime(2200);
     final picked = await showDatePicker(
       context: context,
-      initialDate: localDay(isStart ? times.start : times.end),
-      firstDate: DateTime(1970),
-      lastDate: DateTime(2200),
+      initialDate: current,
+      // Events of other apps can be older or later.
+      firstDate: current.isBefore(first) ? current : first,
+      lastDate: current.isAfter(last) ? current : last,
     );
     if (picked == null || !mounted) return;
     _updateTimes(isStart ? times.withStartDate(picked) : times.withEndDate(picked));
@@ -340,19 +347,16 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     final service = ref.read(eventServiceProvider);
     final repository = ref.read(repositoryProvider);
     final occurrence = _occurrence;
-    final original = _original;
     final draft = _current;
     final edited = draft.toEvent(calendarId: calendarId, newId: _newEventId, occurrence: occurrence, seriesRule: _initial.rrule);
     RecurrenceScope? scope;
-    if (original != null && (original.isRecurring || _isGoogleInstance)) {
+    if (occurrence != null && occurrence.event.isPartOfSeries) {
       final ruleChanged = draft.rrule != _initial.rrule || !listEquals(draft.rdates, _initial.rdates);
       final s = await askRecurrenceScope(
         context,
         title: l10n.editRecurringTitle,
         confirmLabel: l10n.ok,
-        options: ruleChanged
-            ? const [RecurrenceScope.thisAndFollowing, RecurrenceScope.all]
-            : RecurrenceScope.values,
+        options: editScopes(occurrence, edited, ruleChanged: ruleChanged),
       );
       if (s == null) return;
       scope = s;
@@ -360,6 +364,8 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     if (!mounted) return;
     setState(() => _saving = true);
     final revision = ref.read(dataRevisionProvider.notifier);
+    // Still there if the user leaves the editor before the end.
+    final app = Navigator.of(context).context;
     SaveOutcome? outcome;
     Object? error;
     try {
@@ -379,11 +385,15 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       // Even after a failure: a conflict refreshes the stored events.
       revision.bump();
     }
-    if (!mounted) return;
+    if (!mounted) {
+      if (!app.mounted || outcome != null) return;
+      showSnack(app, error == null ? app.l10n.eventDeletedElsewhere : describeError(app, error));
+      return;
+    }
     if (error != null || outcome == null) {
       setState(() => _saving = false);
       if (occurrence != null && (error == null || error is CalDavConflictException)) {
-        await _reopen(occurrence, draft);
+        await _reopen(occurrence, draft, scope);
       } else {
         showSnack(context, describeError(context, error!));
       }
@@ -397,12 +407,25 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
 
   /// The event was changed (or deleted) elsewhere: shows its new version and
   /// sets the user's changes aside.
-  Future<void> _reopen(EventOccurrence old, EventDraft mine) async {
+  Future<void> _reopen(EventOccurrence old, EventDraft mine, RecurrenceScope? scope) async {
     final (event, fresh) = await reloadOccurrence(ref.read(repositoryProvider), old);
     if (!mounted) return;
     if (fresh == null) {
-      showSnack(context, event == null ? context.l10n.eventDeletedElsewhere : context.l10n.eventMovedElsewhere);
-      Navigator.of(context).pop(true);
+      final gone = event == null ? context.l10n.eventDeletedElsewhere : context.l10n.eventMovedElsewhere;
+      if (mine == _initial) {
+        showSnack(context, gone);
+        Navigator.of(context).pop(true);
+        return;
+      }
+      setState(() {
+        _gone = gone;
+        _setAside = null;
+        _occurrence = null;
+        _remindersTouched = true;
+        _remindersBeforeSwitch = _remindersAfterSwitch = null;
+        _initial = _newDraft();
+        _draft = scope == RecurrenceScope.thisEvent ? mine.withRule(null) : mine;
+      });
       return;
     }
     setState(() {
@@ -451,7 +474,8 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
         : writable;
 
     return PopScope(
-      canPop: !dirty,
+      // A save cannot be taken back: it ends without the editor.
+      canPop: !dirty || _saving,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _confirmDiscard();
       },
@@ -482,11 +506,10 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
             : ListView(
                 padding: const EdgeInsets.only(bottom: 32),
                 children: [
-                  if (_setAside != null)
-                    _ConflictNotice(
-                      hasChanges: _setAside!.draft != _setAside!.base,
-                      onRestore: _restoreMyChanges,
-                    ),
+                  if (_gone case final text?)
+                    _Notice(text, advice: l10n.editorSaveAsNew)
+                  else if (_setAside case (:final draft, :final base))
+                    _Notice(l10n.editorConflict, onRestore: draft == base ? null : _restoreMyChanges),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(64, 8, 16, 8),
                     child: TextField(
@@ -654,12 +677,15 @@ class _NoWritableCalendar extends StatelessWidget {
 }
 
 /// Tells that the server's version replaced the one being edited.
-class _ConflictNotice extends StatelessWidget {
-  const _ConflictNotice({required this.hasChanges, required this.onRestore});
+/// Tells that the event changed elsewhere, above the fields.
+class _Notice extends StatelessWidget {
+  const _Notice(this.text, {this.advice, this.onRestore});
 
-  /// Whether there is something to restore.
-  final bool hasChanges;
-  final VoidCallback onRestore;
+  final String text;
+  final String? advice;
+
+  /// Null when there is nothing to restore.
+  final VoidCallback? onRestore;
 
   @override
   Widget build(BuildContext context) {
@@ -672,8 +698,9 @@ class _ConflictNotice extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(context.l10n.editorConflict, style: TextStyle(color: scheme.onSecondaryContainer)),
-            if (hasChanges)
+            for (final line in [text, ?advice])
+              Text(line, style: TextStyle(color: scheme.onSecondaryContainer)),
+            if (onRestore != null)
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(onPressed: onRestore, child: Text(context.l10n.editorRestoreChanges)),

@@ -1512,6 +1512,12 @@ abstract class AppLocalizations {
   /// **'Reprendre mes modifications'**
   String get editorRestoreChanges;
 
+  /// No description provided for @editorSaveAsNew.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrez pour créer un nouvel événement avec vos modifications.'**
+  String get editorSaveAsNew;
+
   /// No description provided for @guestCount.
   ///
   /// In fr, this message translates to:
@@ -1991,6 +1997,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Ce calendrier est en lecture seule.'**
   String get errorReadOnly;
+
+  /// No description provided for @errorSeriesCannotFollow.
+  ///
+  /// In fr, this message translates to:
+  /// **'Toute la série ne peut pas être déplacée à cette date. Modifiez seulement cet événement, ou changez la répétition.'**
+  String get errorSeriesCannotFollow;
 
   /// No description provided for @errorGoogleUnavailable.
   ///

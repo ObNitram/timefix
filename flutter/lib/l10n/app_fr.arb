@@ -597,6 +597,7 @@
   "eventMovedElsewhere": "Cet événement a été déplacé ailleurs.",
   "editorConflict": "Cet événement a été modifié ailleurs entre-temps. Voici sa nouvelle version.",
   "editorRestoreChanges": "Reprendre mes modifications",
+  "editorSaveAsNew": "Enregistrez pour créer un nouvel événement avec vos modifications.",
   "guestCount": "{count, plural, =1{1 invité} other{{count} invités}}",
   "@guestCount": {
     "placeholders": {
@@ -794,6 +795,7 @@
   "errorRejected": "Le serveur a refusé la demande.",
   "errorNotACalendar": "Aucun calendrier trouvé à cette adresse.",
   "errorReadOnly": "Ce calendrier est en lecture seule.",
+  "errorSeriesCannotFollow": "Toute la série ne peut pas être déplacée à cette date. Modifiez seulement cet événement, ou changez la répétition.",
   "errorGoogleUnavailable": "La connexion à Google n'a pas fonctionné. Réessayez plus tard.",
   "errorCancelled": "Opération annulée",
   "errorUnknown": "Une erreur est survenue. Réessayez.",

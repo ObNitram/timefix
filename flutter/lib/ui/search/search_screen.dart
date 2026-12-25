@@ -84,9 +84,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     return null;
   }
 
-  /// Last occurrence before [today].
-  static EventOccurrence? _last(CalendarEvent e, Map<String, CalendarInfo> calendars, DateTime today) =>
-      expandEvents([e], calendars, DateRange(e.start, today)).lastOrNull;
+  /// Last occurrence before [today]. Looked for from the end: only so many
+  /// occurrences of a series are computed at once.
+  static EventOccurrence? _last(CalendarEvent e, Map<String, CalendarInfo> calendars, DateTime today) {
+    for (var to = today; to.isAfter(e.start);) {
+      final from = DateTime(to.year - 5, to.month, to.day);
+      if (expandEvents([e], calendars, DateRange(from, to)).lastOrNull case final last?) return last;
+      to = from;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {

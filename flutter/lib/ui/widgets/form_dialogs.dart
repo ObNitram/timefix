@@ -34,6 +34,7 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
         title: Text(widget.title),
         content: TextField(
           controller: _name,
@@ -89,24 +90,23 @@ class _NewCalendarDialogState extends State<_NewCalendarDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
         title: Text(widget.title),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _name,
-                autofocus: true,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(labelText: context.l10n.name),
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _submit(),
-              ),
-              const SizedBox(height: 16),
-              ColorSwatchRow(selected: _color, onSelected: (c) => setState(() => _color = c)),
-            ],
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _name,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(labelText: context.l10n.name),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 16),
+            ColorSwatchRow(selected: _color, onSelected: (c) => setState(() => _color = c)),
+          ],
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: Text(context.l10n.cancel)),
@@ -229,33 +229,32 @@ class _PasswordDialogState extends State<_PasswordDialog> {
         );
 
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.title),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(widget.help),
-              if (widget.change) ...[
-                field(_current, l10n.currentPassword, first: true),
-                field(_password, l10n.newPassword,
-                    check: (v) => v.length < _minLength ? l10n.passwordTooShort(_minLength) : null),
-                field(_repeated, l10n.repeatPassword,
-                    last: true, check: (v) => v == _password.text ? null : l10n.passwordsDiffer),
-              ] else
-                field(_password, l10n.password, first: true, last: true),
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-              ],
-              if (_busy) ...[
-                const SizedBox(height: 16),
-                const LinearProgressIndicator(),
-              ],
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.help),
+            if (widget.change) ...[
+              field(_current, l10n.currentPassword, first: true),
+              field(_password, l10n.newPassword,
+                  check: (v) => v.length < _minLength ? l10n.passwordTooShort(_minLength) : null),
+              field(_repeated, l10n.repeatPassword,
+                  last: true, check: (v) => v == _password.text ? null : l10n.passwordsDiffer),
+            ] else
+              field(_password, l10n.password, first: true, last: true),
+            if (_error != null) ...[
+              const SizedBox(height: 16),
+              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ],
-          ),
+            if (_busy) ...[
+              const SizedBox(height: 16),
+              const LinearProgressIndicator(),
+            ],
+          ],
         ),
       ),
       actions: [

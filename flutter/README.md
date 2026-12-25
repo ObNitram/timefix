@@ -42,7 +42,7 @@ lib/
 │   ├── caldav/      client CalDAV et écriture des événements (ETags, RECURRENCE-ID)
 │   ├── sync/        import / synchronisation des sources
 │   ├── reminders/   programmation des rappels, actualisation en arrière-plan
-│   ├── platform/    événements proposés par d'autres apps, fuseau du téléphone
+│   ├── platform/    événements proposés par d'autres apps
 │   └── event_service.dart   création / modification / suppression (appareil, Google ou CalDAV)
 ├── state/           providers Riverpod (données, paramètres, navigation, synchro)
 ├── ui/
@@ -82,6 +82,10 @@ Principes :
   déjà sur l'appareil pour d'autres dates y restent. « Tous les événements » et
   « cet événement et les suivants » modifient la série elle-même, demandée à
   Google à ce moment-là.
+* Une occurrence déplacée vers un autre jour de sa règle (du mardi au jeudi pour
+  « mardi et jeudi ») ne peut pas entraîner toute la série : « tous les
+  événements » n'est alors pas proposé, ou l'enregistrement est refusé avec une
+  explication.
 * Une erreur est toujours expliquée en langage courant (`ui/errors.dart`). Le
   texte technique reste accessible depuis l'écran du compte, bouton « Détails ».
 
@@ -103,8 +107,10 @@ trouve elle-même les calendriers (`/.well-known/caldav`, principal,
 * **Modifié des deux côtés** : chaque envoi est conditionnel (`If-Match`), une
   version plus récente n'est donc pas écrasée sans le dire. Dans l'éditeur, la
   version du serveur s'affiche et « Reprendre mes modifications » y remet les
-  vôtres. Pour un changement fait hors ligne, l'écran « Modifications à vérifier »
-  propose de garder l'une ou l'autre version.
+  vôtres. Si l'événement a été supprimé ailleurs, vos modifications restent dans
+  l'éditeur et peuvent être enregistrées comme un nouvel événement. Pour un
+  changement fait hors ligne, l'écran « Modifications à vérifier » propose de
+  garder l'une ou l'autre version.
 * Modifier une seule occurrence d'une série crée une exception `RECURRENCE-ID`
   dans la même ressource, comme le font les autres clients CalDAV.
 * L'écran du compte (Paramètres → le compte) permet de créer, renommer, colorer
@@ -123,8 +129,10 @@ lui, le mot de passe circule en clair, et l'écran de connexion le signale.
 
 * Les invités sont affichés mais pas modifiables, et l'app ne permet pas de
   répondre à une invitation.
-* Pas de tâches, de pièces jointes, de visioconférence ni de widget d'écran
-  d'accueil.
+* Pas de tâches, de pièces jointes, de visioconférence, de numéros de semaine ni
+  de widget d'écran d'accueil.
+* Sur une tablette, la recherche, l'éditeur, le détail d'un événement et les
+  paramètres occupent toute la largeur de l'écran.
 * Une règle de répétition que l'écran « Répétition personnalisée » ne sait pas
   représenter est affichée et conservée, mais ne peut qu'être remplacée.
 * Les couleurs au-delà des onze premières ne sont pas proposées par l'API de

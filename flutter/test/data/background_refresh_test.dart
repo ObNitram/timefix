@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:ui' show IsolateNameServer;
 
 import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
@@ -45,6 +47,25 @@ class _SignedOutGoogle extends FakeGoogleGateway {
   @override
   Future<List<gcal.CalendarListEntry>> listCalendars({bool interactive = false}) async =>
       throw StateError('sign in needs a screen');
+}
+
+/// Another connection is saving during the first two tries.
+class _BusyFactory extends Fake implements DatabaseFactory {
+  int tries = 0;
+
+  @override
+  Future<Database> openDatabase(String path, {OpenDatabaseOptions? options}) async =>
+      throw ++tries < 3 ? _Busy() : UnimplementedError();
+}
+
+class _Busy extends DatabaseException {
+  _Busy() : super('database is locked (code 5 SQLITE_BUSY): , while compiling: PRAGMA journal_mode');
+
+  @override
+  int? getResultCode() => 5;
+
+  @override
+  Object? get result => null;
 }
 
 void main() {
@@ -105,6 +126,17 @@ void main() {
         final week = weeks.singleWhere((w) => (w as Map)['start'] == monday) as Map;
         expect([for (final e in week['timed'] as List) (e as Map)['title']], contains('Dentiste'));
       }
+    });
+
+    test('leaves the alarms to the app when it was opened during the sync', () async {
+      final asked = <Object?>[];
+      final app = RefreshHandshake.listen(RefreshHandshake.app, (message) async => asked.add(message));
+      await refreshInBackground(container, sync: true, syncTime: const Duration(seconds: 5));
+      expect(platform.scheduled, isEmpty);
+      expect((asked.single! as List).first, isFalse);
+      app.close();
+      await refreshInBackground(container, sync: true, syncTime: const Duration(seconds: 5));
+      expect(platform.scheduled, isNotEmpty);
     });
 
     test('a Google account that cannot be reached from there shows no error', () async {
@@ -194,7 +226,34 @@ void main() {
     test('does not wait for ever', () async {
       final other = RefreshHandshake.listen('test.stuck', (_) => Completer<void>().future);
       addTearDown(other.close);
-      expect(await RefreshHandshake.ask('test.stuck', timeout: const Duration(milliseconds: 20)), isTrue);
+      await expectLater(RefreshHandshake.ask('test.stuck', timeout: const Duration(milliseconds: 20)),
+          throwsA(isA<TimeoutException>()));
+    });
+
+    test('does not wait for one that the system stopped', () async {
+      final other = RefreshHandshake.listen('test.stopped', (_) => Completer<void>().future);
+      final asked = expectLater(
+          RefreshHandshake.ask('test.stopped', timeout: const Duration(seconds: 20)), throwsStateError);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      other.abandon();
+      await asked;
+      expect(await RefreshHandshake.ask('test.stopped', timeout: const Duration(seconds: 1)), isFalse);
+    });
+
+    test('tells when the other one failed', () async {
+      final other = RefreshHandshake.listen('test.failing', (_) async => throw StateError('disk full'));
+      addTearDown(other.close);
+      expect(RefreshHandshake.ask('test.failing', timeout: const Duration(seconds: 1)),
+          throwsA(isStateError.having((e) => e.message, 'message', contains('disk full'))));
+    });
+
+    test('still hears an answer after a time when everything was blocked', () async {
+      final other = RefreshHandshake.listen('test.blocked', (_) async {});
+      addTearDown(other.close);
+      final asked = RefreshHandshake.ask('test.blocked',
+          timeout: const Duration(seconds: 1), answerWithin: const Duration(milliseconds: 100));
+      sleep(const Duration(milliseconds: 300));
+      expect(await asked, isTrue);
     });
 
     test('closing one keeps the name of the one started after it', () async {
@@ -205,6 +264,99 @@ void main() {
       next.close();
       expect(await RefreshHandshake.ask('test.twice', timeout: const Duration(seconds: 1)), isFalse);
     });
+  });
+
+  group('two background tasks', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const timeout = Duration(seconds: 20);
+
+    /// A task whose sync lasts until [synced]; what it does goes to [log].
+    Future<void> task(String name, List<String> log, {required bool sync, Future<void>? synced}) => takeTurn(
+          sync: sync,
+          timeout: timeout,
+          (serve) async {
+            log.add('$name opens');
+            await serve(({required sync}) async {
+              if (sync) await synced;
+              log.add('$name ${sync ? 'syncs' : 'reschedules'}');
+            });
+            log.add('$name closes');
+          },
+        );
+
+    test('started together: the first one also does the work of the other, at once', () async {
+      final log = <String>[];
+      final synced = Completer<void>();
+      final first = task('refresh', log, sync: true, synced: synced.future);
+      // The time zone changes. A sync may last for minutes.
+      await task('time zone', log, sync: false);
+      expect(log, ['refresh opens', 'refresh reschedules']);
+      synced.complete();
+      await first;
+      expect(log, ['refresh opens', 'refresh reschedules', 'refresh syncs', 'refresh closes']);
+      // The next one is alone.
+      await task('time zone', log, sync: false);
+      expect(log.skip(4), ['time zone opens', 'time zone reschedules', 'time zone closes']);
+    });
+
+    test('the app waits for the end of both', () async {
+      final log = <String>[];
+      final synced = Completer<void>();
+      final first = task('refresh', log, sync: true, synced: synced.future);
+      await task('time zone', log, sync: false);
+      final app = RefreshHandshake.ask(RefreshHandshake.job, timeout: timeout).then((worked) => log.add('app: $worked'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(log, isNot(contains('app: true')));
+      synced.complete();
+      await Future.wait([first, app]);
+      expect(log.skip(2), ['refresh syncs', 'refresh closes', 'app: true']);
+    });
+
+    test('leave the work to the app when it is running', () async {
+      final asked = <Object?>[];
+      final app = RefreshHandshake.listen(RefreshHandshake.app, (message) async => asked.add(message));
+      addTearDown(app.close);
+      final log = <String>[];
+      await task('refresh', log, sync: true);
+      expect(log, isEmpty);
+      expect((asked.single! as List).first, isTrue);
+    });
+
+    test('both know when the work failed', () async {
+      Future<void> failing(bool sync, {required bool open}) => takeTurn(
+            sync: sync,
+            timeout: timeout,
+            (serve) async {
+              await Future<void>.delayed(const Duration(milliseconds: 50));
+              if (!open) throw StateError('no database');
+              await serve(({required sync}) => throw StateError('no database'));
+            },
+          );
+      for (final open in [true, false]) {
+        final first = failing(true, open: open);
+        final second = failing(false, open: open);
+        await Future.wait([expectLater(first, throwsStateError), expectLater(second, throwsStateError)]);
+      }
+      // And the name is free again.
+      final log = <String>[];
+      await task('refresh', log, sync: true);
+      expect(log, hasLength(3));
+    });
+
+    test('one that was killed does not stop the next one', () async {
+      final killed = ReceivePort()..close();
+      IsolateNameServer.registerPortWithName(killed.sendPort, RefreshHandshake.job);
+      final log = <String>[];
+      await task('refresh', log, sync: true);
+      expect(log, ['refresh opens', 'refresh syncs', 'refresh closes']);
+    });
+  });
+
+  test('the database opens once another connection has saved', () async {
+    // Android gives up after 2.5 s.
+    final busy = _BusyFactory();
+    await expectLater(SqliteCalendarRepository.open(factory: busy, path: 'timefix.db'), throwsUnimplementedError);
+    expect(busy.tries, 3);
   });
 
   test('the database of the app stays open when the background refresh closes its own', () async {

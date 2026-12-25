@@ -108,7 +108,8 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
       // The phone may have changed time zone since the app left the screen.
       final moved = await refreshDeviceTimeZone();
       if (!mounted) return;
-      if (moved) ref.read(dataRevisionProvider.notifier).bump();
+      // Without a sync to do: a background task may just have ended one.
+      if (moved || !sync) ref.read(dataRevisionProvider.notifier).bump();
       if (sync) await ref.read(syncControllerProvider.notifier).syncAll();
       await ref.read(reminderServiceProvider).reschedule();
       // Now: the system may suspend the app as soon as the work is done.
@@ -197,8 +198,13 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   /// A background refresh was at work when the app opened: lets it finish
   /// rather than doing the same at the same time, then shows its result.
   Future<void> _waitForBackgroundRefresh() async {
-    final worked =
-        await RefreshHandshake.ask(RefreshHandshake.job, timeout: const Duration(seconds: 45));
+    var worked = true;
+    try {
+      worked =
+          await RefreshHandshake.ask(RefreshHandshake.job, timeout: const Duration(seconds: 45));
+    } catch (_) {
+      // Stopped, or still at work: it may have saved a part.
+    }
     if (worked && mounted) ref.read(dataRevisionProvider.notifier).bump();
   }
 

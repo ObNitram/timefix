@@ -26,44 +26,116 @@ void backgroundRefreshDispatcher() {
     try {
       DartPluginRegistrant.ensureInitialized();
       await _run(sync: task != rescheduleTask);
+      return true;
     } catch (e) {
-      // Retrying sooner than the next period would only drain the battery.
       debugPrint('Background refresh failed: $e');
+      // Retrying a refresh sooner than the next period would only drain the
+      // battery. After a change of time zone, the alarms are wrong until then.
+      return task != rescheduleTask;
     }
-    return true;
-  });
+  }, onTaskStopped: (_, _) => _stop());
 }
 
 /// iOS grants about 30 seconds in total.
 Duration get _syncTime => Platform.isIOS ? const Duration(seconds: 18) : const Duration(minutes: 5);
 
-Future<void> _run({required bool sync}) async {
-  // The app is running (in the background too): it owns the data and the
-  // alarms, and does the work itself.
-  if (await RefreshHandshake.ask(RefreshHandshake.app,
-      message: [sync, appLocale().languageCode], timeout: _syncTime * 1.2)) {
-    return;
-  }
-  final done = Completer<void>();
-  final presence = RefreshHandshake.listen(RefreshHandshake.job, (_) => done.future);
+/// What the task of this isolate holds, for [_stop].
+RefreshHandshake? _turn;
+Future<SqliteCalendarRepository>? _database;
+
+/// The system stops the task (the network is lost, it takes too long), then
+/// destroys its isolate: a transaction left open would lock the database for
+/// the app until the end of the process.
+Future<void> _stop() async {
   try {
-    tzdata.initializeTimeZones();
-    await refreshDeviceTimeZone();
-    final repository = await SqliteCalendarRepository.open(shared: false);
-    final container = ProviderContainer(overrides: [
-      sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
-      repositoryProvider.overrideWithValue(repository),
-      reminderPlatformProvider.overrideWithValue(NotificationsReminderPlatform()),
-    ]);
-    try {
-      await refreshInBackground(container, sync: sync, syncTime: _syncTime);
-    } finally {
-      container.dispose();
-      await repository.close();
-    }
+    await _database?.then((repository) => repository.close()).timeout(const Duration(seconds: 5));
+  } catch (e) {
+    debugPrint('The database was not closed: $e');
   } finally {
+    _turn?.abandon();
+  }
+}
+
+Future<void> _run({required bool sync}) => takeTurn(sync: sync, timeout: _syncTime * 1.2, (serve) async {
+      tzdata.initializeTimeZones();
+      final repository = await (_database = SqliteCalendarRepository.open(shared: false));
+      try {
+        final container = ProviderContainer(overrides: [
+          sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+          repositoryProvider.overrideWithValue(repository),
+          reminderPlatformProvider.overrideWithValue(NotificationsReminderPlatform()),
+        ]);
+        try {
+          await serve(({required sync}) => refreshInBackground(container, sync: sync, syncTime: _syncTime));
+        } finally {
+          container.dispose();
+        }
+      } finally {
+        await repository.close();
+      }
+    });
+
+typedef Refresh = Future<void> Function({required bool sync});
+
+/// Only one isolate works on the data and the alarms: the app when it is
+/// running (in the background too), else the first task started. It also does
+/// what the others ask, at once: a sync may take minutes.
+///
+/// [work] opens the data, gives what refreshes it to `serve`, and closes it.
+/// It is not called when another isolate did the refresh.
+@visibleForTesting
+Future<void> takeTurn(
+  Future<void> Function(Future<void> Function(Refresh refresh) serve) work, {
+  required bool sync,
+  required Duration timeout,
+}) async {
+  final ready = Completer<Refresh>();
+  final done = Completer<void>();
+  final requests = <Future<void>>[];
+  Future<void> request(bool sync) {
+    final request = ready.future.then((refresh) => refresh(sync: sync));
+    requests.add(request..ignore());
+    return request;
+  }
+
+  final message = [sync, appLocale().languageCode];
+  RefreshHandshake? turn;
+  while (turn == null) {
+    if (await RefreshHandshake.ask(RefreshHandshake.app, message: message, timeout: timeout)) return;
+    turn = _turn = RefreshHandshake.listenUnlessTaken(
+        RefreshHandshake.job,
+        (message) => switch (message) {
+              // Another task.
+              [final bool sync, _] => request(sync),
+              // The app only waits.
+              _ => done.future,
+            });
+    if (turn == null &&
+        await RefreshHandshake.ask(RefreshHandshake.job, message: message, timeout: timeout, forgetIfGone: true)) {
+      return;
+    }
+  }
+  final mine = turn;
+  request(sync);
+  try {
+    await work((refresh) async {
+      ready.complete(refresh);
+      Object? failure;
+      // Others may come in the meantime.
+      for (var i = 0; i < requests.length; i++) {
+        await requests[i].catchError((Object e) {
+          failure ??= e;
+        });
+      }
+      mine.close();
+      if (failure case final failure?) throw failure;
+    });
+  } catch (e) {
+    if (!ready.isCompleted) ready.completeError(e);
+    rethrow;
+  } finally {
+    mine.close();
     done.complete();
-    presence.close();
   }
 }
 
@@ -92,6 +164,14 @@ Future<void> refreshInBackground(ProviderContainer container,
       await repository.upsertSource(source.copyWith(lastError: error, clearError: error == null));
     }
   }
+  // The app was opened during the sync: the alarms are now its own.
+  if (sync &&
+      await RefreshHandshake.ask(RefreshHandshake.app,
+          message: [false, appLocale().languageCode], timeout: const Duration(minutes: 1))) {
+    return;
+  }
+  // The phone may have changed time zone in the meantime.
+  await refreshDeviceTimeZone();
   try {
     await container.read(reminderServiceProvider).reschedule();
   } finally {

@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:ui' show Color;
 
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common/sqflite_dev.dart';
 
 import '../../core/date_utils.dart';
 import '../../core/text.dart';
@@ -32,30 +34,55 @@ class SqliteCalendarRepository implements CalendarRepository {
     bool shared = true,
   }) async {
     final f = factory ?? databaseFactory;
+    if (factory == null && Platform.isAndroid) await _useThreads(f);
     final dbPath = path ?? p.join(await f.getDatabasesPath(), 'timefix.db');
-    final db = await f.openDatabase(
-      dbPath,
-      options: OpenDatabaseOptions(
-        version: _version,
-        singleInstance: shared,
-        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: (db, version) async {
-          await _createSchema(db);
-          await _migrateToV2(db);
-          await _migrateToV3(db);
-          await _migrateToV4(db);
-          await _migrateToV5(db);
-        },
-        onUpgrade: (db, from, to) async {
-          if (from < 2) await _migrateToV2(db);
-          if (from < 3) await _migrateToV3(db);
-          if (from < 4) await _migrateToV4(db);
-          if (from < 5) await _migrateToV5(db);
-        },
-      ),
+    final options = OpenDatabaseOptions(
+      version: _version,
+      singleInstance: shared,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        // Saving a large calendar can take longer than the 2.5 s of Android.
+        await db.rawQuery('PRAGMA busy_timeout = 10000');
+      },
+      onCreate: (db, version) async {
+        await _createSchema(db);
+        await _migrateToV2(db);
+        await _migrateToV3(db);
+        await _migrateToV4(db);
+        await _migrateToV5(db);
+      },
+      onUpgrade: (db, from, to) async {
+        if (from < 2) await _migrateToV2(db);
+        if (from < 3) await _migrateToV3(db);
+        if (from < 4) await _migrateToV4(db);
+        if (from < 5) await _migrateToV5(db);
+      },
     );
-    return SqliteCalendarRepository(db);
+    for (var tries = 1;; tries++) {
+      try {
+        return SqliteCalendarRepository(await f.openDatabase(dbPath, options: options));
+      } on DatabaseException catch (e) {
+        // Another connection is saving: busy_timeout is not set yet.
+        if (tries == 6 || (e.getResultCode() ?? 0) & 0xff != _busy) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    }
   }
+
+  /// SQLITE_BUSY.
+  static const _busy = 5;
+
+  /// By default, sqflite uses a single thread for all the connections of the
+  /// process on Android. While the app or a background task saves changes, a
+  /// read of the other one then blocks the thread that would end the
+  /// transaction it waits for: both stop for two minutes. Three: one for the
+  /// app, one for a background task and one for a task that is ending.
+  ///
+  /// Always the same number: changing it drops the operations in progress.
+  static Future<void> _useThreads(DatabaseFactory factory) =>
+      // Marked as deprecated to be noticed only, it has no replacement.
+      // ignore: deprecated_member_use
+      factory.setOptions(SqfliteOptions()..androidThreadCount = 3);
 
   static Future<void> _createSchema(Database db) async {
     final batch = db.batch();

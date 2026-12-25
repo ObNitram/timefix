@@ -70,13 +70,14 @@ class BootReceiver : BroadcastReceiver() {
 
     /**
      * The notifications are already written: their hours, like all-day events,
-     * depend on the time zone, and their words on the language.
+     * depend on the time zone, and their words on the language. A task already
+     * at work is not stopped: it may be in the middle of moving the alarms.
      */
     private fun rescheduleInDart(context: Context) {
         val request = OneTimeWorkRequest.Builder(BackgroundWorker::class.java)
             .setInputData(buildTaskInputData(RESCHEDULE, null))
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(RESCHEDULE, ExistingWorkPolicy.REPLACE, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(RESCHEDULE, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
     private companion object {

@@ -36,12 +36,15 @@ dependencies:
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^3.5.0
   sqflite: ^2.4.5
+  sqflite_common: ^2.5.15
   path: ^1.9.1
   intl: ^0.20.3
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
   uuid: ^4.6.0
   shared_preferences: ^2.5.6
+  # From 2.5.0 to 2.5.4, the end of a background task broke those of the app.
+  shared_preferences_android: ^2.5.5
   http: ^1.6.0
   google_sign_in: ^7.2.0
   googleapis: ^17.0.0

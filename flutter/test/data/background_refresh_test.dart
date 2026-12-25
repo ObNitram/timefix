@@ -73,6 +73,22 @@ class _EndlessSync extends Fake implements SyncService {
   Future<SyncReport> syncAll({bool interactive = false}) => Completer<SyncReport>().future;
 }
 
+/// The app, which takes its name and answers nothing.
+void _silentApp(SendPort ready) {
+  RefreshHandshake.reserve(RefreshHandshake.app);
+  ready.send(null);
+}
+
+/// Starts [_silentApp]. As when Android destroys the app while its process
+/// goes on, killing it closes nothing.
+Future<Isolate> _startSilentApp() async {
+  final ready = ReceivePort();
+  final isolate = await Isolate.spawn(_silentApp, ready.sendPort);
+  await ready.first;
+  addTearDown(() => IsolateNameServer.removePortNameMapping(RefreshHandshake.app));
+  return isolate;
+}
+
 RefreshHandshake serve(String name, Future<void> Function(Object? message) onAsk) =>
     RefreshHandshake.reserve(name)..serve(onAsk);
 
@@ -306,6 +322,14 @@ void main() {
       expect(await RefreshHandshake.ask('test.stopped', timeout: const Duration(seconds: 1)), isFalse);
     });
 
+    test('does not wait for one that was destroyed', () async {
+      final isolate = await _startSilentApp();
+      final asked = RefreshHandshake.ask(RefreshHandshake.app, timeout: const Duration(seconds: 20));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      isolate.kill(priority: Isolate.immediate);
+      expect(await asked.timeout(const Duration(seconds: 10)), isFalse);
+    });
+
     test('tells when the other one failed', () async {
       final other = serve('test.failing', (_) async => throw StateError('disk full'));
       addTearDown(other.close);
@@ -444,6 +468,24 @@ void main() {
       app.close();
       await first;
       expect(log, ['opens', 'opens', 'done']);
+    });
+
+    test('do not take more time than they have, even when they leave', () async {
+      final stopped = Completer<void>();
+      final time = Stopwatch()..start();
+      final first = takeTurn(
+        sync: true,
+        timeout: const Duration(seconds: 2),
+        leave: () => stopped.completeError('closed'),
+        (serve) => serve(({required sync}) => stopped.future),
+      );
+      final ended = expectLater(first, throwsA(isA<TimeoutException>()));
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      final app = RefreshHandshake.reserve(RefreshHandshake.app);
+      addTearDown(app.close);
+      await stopBackgroundRefresh();
+      await ended;
+      expect(time.elapsed, lessThan(const Duration(seconds: 3)));
     });
 
     test('the first one stays open until the work of the others is done', () async {

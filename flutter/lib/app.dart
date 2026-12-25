@@ -110,7 +110,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
       final moved = await refreshDeviceTimeZone();
       if (!mounted) return;
       if (moved) ref.read(dataRevisionProvider.notifier).bump();
-      if (sync) await ref.read(syncControllerProvider.notifier).syncAll();
+      if (sync) await ref.read(syncControllerProvider.notifier).syncAllOrWait();
       await ref.read(reminderServiceProvider).reschedule();
       // Now: the system may suspend the app as soon as the work is done.
       if (mounted) await _updateWidget();

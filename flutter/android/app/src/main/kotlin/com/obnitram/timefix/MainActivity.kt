@@ -48,6 +48,13 @@ class MainActivity : FlutterActivity() {
         launchRequests?.onIntent(intent)
     }
 
+    /**
+     * "Back" on the calendar leaves the app as "Home" does. Flutter would
+     * destroy it, maybe while it saves events, and the user could open it again
+     * before that.
+     */
+    override fun popSystemNavigator(): Boolean = isTaskRoot && moveTaskToBack(true)
+
     override fun onDestroy() {
         handler.removeCallbacks(ringTimeout)
         launchRequests = null

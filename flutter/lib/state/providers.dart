@@ -278,6 +278,12 @@ class SyncController extends Notifier<SyncState> {
     return report;
   }
 
+  /// Like [syncAll], but also waits when a synchronisation is in progress.
+  Future<void> syncAllOrWait() async {
+    if (_current case final current?) return current.future;
+    await syncAll();
+  }
+
   /// Synchronises one account, after the synchronisation in progress if any.
   Future<void> syncSource(CalendarSource source) async {
     while (_current != null) {

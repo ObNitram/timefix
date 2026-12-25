@@ -14,12 +14,15 @@ class RefreshHandshake {
       final [reply as SendPort, message] = request as List<Object?>;
       reply.send(null);
       _waiting.add(reply);
+      // The system may destroy this isolate without closing anything.
+      Isolate.current.addOnExitListener(reply, response: false);
       Object answer = true;
       try {
         await (await _onAsk.future)(message);
       } catch (e) {
         answer = '$e';
       }
+      Isolate.current.removeOnExitListener(reply);
       if (_waiting.remove(reply)) reply.send(answer);
     });
   }
@@ -63,6 +66,7 @@ class RefreshHandshake {
     }
     _port.close();
     for (final reply in _waiting) {
+      Isolate.current.removeOnExitListener(reply);
       reply.send(false);
     }
     _waiting.clear();

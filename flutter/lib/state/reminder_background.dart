@@ -41,6 +41,7 @@ void backgroundRefreshDispatcher() {
 Duration get _syncTime => Platform.isIOS ? const Duration(seconds: 18) : const Duration(minutes: 5);
 
 class _Task {
+  final _time = Stopwatch()..start();
   bool _stopped = false;
   var _left = Completer<void>();
   Future<SqliteCalendarRepository>? _database;
@@ -63,7 +64,7 @@ class _Task {
       ]);
       try {
         await serve(({required sync}) =>
-            refreshInBackground(container, sync: sync, syncTime: _syncTime, stopped: left.future));
+            refreshInBackground(container, sync: sync, syncTime: _syncTime - _time.elapsed, stopped: left.future));
       } finally {
         container.dispose();
       }
@@ -124,15 +125,16 @@ Future<void> takeTurn(
 }) async {
   final language = appLocale().languageCode;
   final message = [sync, language];
-  Future<bool> askApp() => RefreshHandshake.ask(RefreshHandshake.app, message: message, timeout: timeout);
+  // iOS counts the time of the whole task.
+  final time = Stopwatch()..start();
+  Future<bool> ask(String name, {bool forgetIfGone = false}) => RefreshHandshake.ask(name,
+      message: message, timeout: timeout - time.elapsed, forgetIfGone: forgetIfGone);
+  Future<bool> askApp() => ask(RefreshHandshake.app);
 
   while (!await askApp()) {
     final turn = RefreshHandshake.reserveUnlessTaken(RefreshHandshake.job);
     if (turn == null) {
-      if (await RefreshHandshake.ask(RefreshHandshake.job,
-          message: message, timeout: timeout, forgetIfGone: true)) {
-        return;
-      }
+      if (await ask(RefreshHandshake.job, forgetIfGone: true)) return;
       // It has left without doing it.
       continue;
     }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timefix/data/calendar_repository.dart';
 import 'package:timefix/data/reminders/refresh_handshake.dart';
+import 'package:timefix/data/sync/sync_service.dart';
 import 'package:timefix/domain/models.dart';
 import 'package:timefix/state/providers.dart';
 import 'package:timefix/state/settings.dart';
@@ -56,6 +58,14 @@ class _FakeWidget {
         for (final item in (week[kind]! as List).cast<Map<String, Object?>>()) item['title'],
     };
   }
+}
+
+/// A server that answers when [answer] is completed.
+class _SlowSync extends Fake implements SyncService {
+  final answer = Completer<SyncReport>();
+
+  @override
+  Future<SyncReport> syncAll({bool interactive = false}) => answer.future;
 }
 
 /// Time after which a change reaches the widget.
@@ -143,6 +153,33 @@ void main() {
         () => RefreshHandshake.ask(RefreshHandshake.app, message: [false, 'fr'], timeout: const Duration(seconds: 5)));
     expect((asked, tz.local.name), (true, 'Asia/Tokyo'));
     expect(widget.updates.length, greaterThan(updates));
+    await tester.pump(_soon);
+  });
+
+  testWidgets('the app answers the system once the sync in progress has ended', (tester) async {
+    _FakeWidget(tester);
+    final sync = _SlowSync();
+    await pumpApp(tester,
+        repository: await seededRepository(today: testNow),
+        overrides: [syncServiceProvider.overrideWithValue(sync)]);
+    unawaited(appContainer.read(syncControllerProvider.notifier).syncAll());
+    var answered = false;
+    final asked = RefreshHandshake.ask(RefreshHandshake.app,
+            message: [true, 'fr'], timeout: const Duration(minutes: 5))
+        .whenComplete(() => answered = true);
+    Future<void> wait(int times) async {
+      for (var i = 0; i < times && !answered; i++) {
+        await tester.pump(const Duration(milliseconds: 10));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
+      }
+    }
+
+    await wait(40);
+    expect(answered, isFalse);
+    sync.answer.complete(SyncReport(const {}));
+    await wait(1000);
+    expect(answered, isTrue);
+    expect(await asked, isTrue);
     await tester.pump(_soon);
   });
 

@@ -159,16 +159,7 @@ jobs:
       - name: Install Flutter
         run: .github/scripts/install-flutter.sh "$FLUTTER_VERSION" "$HOME/flutter-sdk"
       - name: Start the server
-        working-directory: backend/src/TimeFix.Server
-        env:
-          ASPNETCORE_URLS: http://127.0.0.1:5080
-          ASPNETCORE_ENVIRONMENT: Development
-          RateLimit__PermitsPerMinute: 100000
-        run: |
-          dotnet build -c Release
-          nohup dotnet run -c Release --no-build --no-launch-profile > "$RUNNER_TEMP/server.log" 2>&1 &
-          for _ in $(seq 60); do curl -fsS http://127.0.0.1:5080/health && exit 0; sleep 1; done
-          cat "$RUNNER_TEMP/server.log"; exit 1
+        run: .github/scripts/start-server.sh
       - name: Integration tests
         working-directory: flutter
         env:
@@ -210,6 +201,66 @@ jobs:
           name: timefix-debug-apk
           path: flutter/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+
+  emulator:
+    name: Alarms on Android (API ${{ matrix.api }})
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [31, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: timefix-debug-apk
+          path: apk
+      - name: Start the server
+        run: .github/scripts/start-server.sh
+      - name: Start the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          image='system-images;android-${{ matrix.api }};google_apis;x86_64'
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --device pixel_6 --package "$image"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+      - name: Alarms
+        run: python3 .github/scripts/alarms_on_emulator.py apk/app-debug.apk 5080 screenshots
+      - name: Logs
+        if: failure()
+        run: tail -100 "$RUNNER_TEMP/server.log" "$RUNNER_TEMP/emulator.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-android-${{ matrix.api }}
+          path: screenshots
+      - name: Temporary, screenshots in the log
+        if: always()
+        run: |
+          pip install --quiet pillow
+          python3 - <<'PY'
+          import base64, glob, io
+          from PIL import Image
+          for f in sorted(glob.glob('screenshots/*.png')):
+              i = Image.open(f).convert('RGB'); i.thumbnail((420, 900))
+              b = io.BytesIO(); i.save(b, 'JPEG', quality=60)
+              s = base64.b64encode(b.getvalue()).decode()
+              print('SHOT-BEGIN', f)
+              for k in range(0, len(s), 4000): print('SHOT', s[k:k+4000])
+              print('SHOT-END')
+          PY
 
   ios:
     name: iOS build (no signing)

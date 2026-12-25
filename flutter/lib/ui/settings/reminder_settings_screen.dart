@@ -213,40 +213,39 @@ class _PresetDialogState extends State<_PresetDialog> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.preset == null ? l10n.newPreset : l10n.editPreset),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _name,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(labelText: l10n.nameOptional),
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(l10n.presetForAllDay),
-              value: _allDay,
-              onChanged: (v) => setState(() {
-                _allDay = v;
-                _reminder = Reminder(v ? 15 * 60 : 30, _reminder.type);
-              }),
-            ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(reminderTypeIcon(_reminder.type)),
-              title: Text(context.reminderDelay(_reminder.minutesBefore, allDay: _allDay)),
-              subtitle: Text(reminderTypeLabel(l10n, _reminder.type)),
-              trailing: const Icon(Icons.edit_outlined),
-              onTap: () async {
-                final r = await showReminderPicker(context,
-                    allDay: _allDay, initial: _reminder, showPresets: false);
-                if (r != null) setState(() => _reminder = r);
-              },
-            ),
-          ],
-        ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _name,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(labelText: l10n.nameOptional),
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.presetForAllDay),
+            value: _allDay,
+            onChanged: (v) => setState(() {
+              _allDay = v;
+              _reminder = Reminder(v ? 15 * 60 : 30, _reminder.type);
+            }),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(reminderTypeIcon(_reminder.type)),
+            title: Text(context.reminderDelay(_reminder.minutesBefore, allDay: _allDay)),
+            subtitle: Text(reminderTypeLabel(l10n, _reminder.type)),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () async {
+              final r = await showReminderPicker(context,
+                  allDay: _allDay, initial: _reminder, showPresets: false);
+              if (r != null) setState(() => _reminder = r);
+            },
+          ),
+        ],
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: Text(l10n.cancel)),

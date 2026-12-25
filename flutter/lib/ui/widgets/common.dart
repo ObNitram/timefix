@@ -230,6 +230,7 @@ Future<bool> confirmDialog(
   final result = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,
       title: Text(title),
       content: message == null ? null : Text(message),
       actions: [

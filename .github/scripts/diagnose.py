@@ -48,6 +48,18 @@ def close():
         return False
 
 
+def refresh():
+    """Killing the app as this script does cancels its job, sometimes until it is opened again."""
+    try:
+        refresh_in_background()
+    except AssertionError:
+        print('  no job: open the app again', flush=True)
+        open_app()
+        time.sleep(20)
+        close_app()
+        refresh_in_background()
+
+
 def change_calendar(i):
     """As another device would: the refresh has something to save."""
     for n in range(10):
@@ -76,7 +88,7 @@ for i in range(ROUNDS):
     start = time.time()
     if not problem:
         change_calendar(i)
-        refresh_in_background()
+        refresh()
         time.sleep(random.uniform(0.2, 2.5))
         start = time.time()
         if MODE == 'both':

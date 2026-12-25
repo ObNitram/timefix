@@ -185,6 +185,28 @@ void main() {
     expect(platform.scheduled.containsKey(snoozeId), isFalse);
   });
 
+  test('a snooze follows the occurrence, not the id of its event', () async {
+    final start = DateTime(2026, 11, 10, 9);
+    const before = [Reminder(30, ReminderType.alarm)];
+    final series = event('series', start, before, rrule: 'FREQ=DAILY');
+    await repo.upsertEvent(series);
+    await service.reschedule();
+    final alarm = platform.scheduled.values.firstWhere((a) => a.start == start);
+    now = DateTime(2026, 11, 10, 8, 31);
+    final id = snoozedAlertId(alarm.id);
+    await service.snooze(alarm);
+    // The occurrence was edited alone: it is another event, at the same time.
+    await repo.upsertEvent(series.copyWith(exdates: [start]));
+    await repo.upsertEvent(event('alone', start, before));
+    await service.reschedule();
+    expect(platform.scheduled, contains(id));
+    // It is postponed: nothing starts at 9:00 any more.
+    await repo.upsertEvent(event('alone', DateTime(2026, 11, 10, 18), before));
+    await service.reschedule();
+    expect(platform.scheduled, isNot(contains(id)));
+    expect(service.upcomingRinging.map((a) => a.id), isNot(contains(id)));
+  });
+
   test('alerts that already fired are never cancelled', () async {
     await repo.upsertEvent(event('a', DateTime(2026, 11, 10, 14), const [
       Reminder(30, ReminderType.alarm),
@@ -368,6 +390,64 @@ void main() {
     await newService().reschedule();
     expect(platform.scheduleCalls, isEmpty);
     expect(await service.isKnownAlert(late.id), isTrue);
+  });
+
+  test('a late reminder is not lost while notifications are not allowed', () async {
+    await service.reschedule();
+    platform.granted[ReminderPermission.notifications] = PermissionState.denied;
+    await repo.upsertEvent(event('soon', DateTime(2026, 11, 10, 8, 20), const [Reminder(30, ReminderType.push)]));
+    await service.reschedule();
+    expect(platform.scheduled, isEmpty);
+    // The user answers the question that follows "Save".
+    platform.granted[ReminderPermission.notifications] = PermissionState.granted;
+    now = now.add(const Duration(seconds: 20));
+    await service.reschedule();
+    expect(platform.scheduled.values.map((a) => a.title), ['Event soon']);
+  });
+
+  test('a late reminder that could not be scheduled is tried again', () async {
+    await service.reschedule();
+    await repo.upsertEvent(event('soon', DateTime(2026, 11, 10, 8, 20), const [Reminder(30, ReminderType.push)]));
+    platform.failAfter = 0;
+    await expectLater(service.reschedule(), throwsStateError);
+    platform.failAfter = null;
+    await newService().reschedule();
+    expect(platform.scheduled.values.map((a) => a.title), ['Event soon']);
+  });
+
+  test('a reminder due before the next run after an interrupted one is not lost', () async {
+    await service.reschedule();
+    await repo.upsertEvent(event('a', DateTime(2026, 11, 10, 9), const [Reminder(30, ReminderType.push)]));
+    platform.failAfter = 0;
+    await expectLater(service.reschedule(), throwsStateError);
+    platform.failAfter = null;
+    now = DateTime(2026, 11, 10, 8, 40);
+    await newService().reschedule();
+    expect(platform.scheduled.values.map((a) => a.title), ['Event a']);
+    platform.scheduleCalls.clear();
+    await newService().reschedule();
+    expect(platform.scheduleCalls, isEmpty);
+  });
+
+  test('a reminder that fired is not delivered again when its event gets another id', () async {
+    await repo.upsertCalendar(const CalendarInfo(id: 'd', sourceId: 's', name: 'D', color: Colors.red));
+    const before = [Reminder(30, ReminderType.push)];
+    final start = DateTime(2026, 11, 10, 9);
+    await repo.upsertEvent(event('moved', start, before));
+    await repo.upsertEvent(event('begins', DateTime(2026, 11, 10, 8, 30), const [Reminder(0, ReminderType.push)]));
+    await service.reschedule();
+    now = DateTime(2026, 11, 10, 8, 35); // both fired at 8:30
+    platform.scheduled.clear();
+    await service.reschedule();
+    // Moved to another calendar.
+    await repo.deleteEvent('moved');
+    await repo.upsertEvent(event('moved again', start, before).copyWith(calendarId: 'd'));
+    await service.reschedule();
+    expect(platform.scheduled, isEmpty);
+    // Another event with a reminder at the same time still gets it.
+    await repo.upsertEvent(event('other', start, before));
+    await service.reschedule();
+    expect(platform.scheduled.values.map((a) => a.title), ['Event other']);
   });
 
   test('no late notification for started events, new accounts or alerts that fired', () async {

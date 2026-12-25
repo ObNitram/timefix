@@ -19,6 +19,7 @@ class Alarms(context: Context) {
     private val store = AlarmStore(this.context)
     private val alarmManager = this.context.getSystemService(AlarmManager::class.java)
     private val notifications get() = AlarmNotifications(context, store.options)
+    private val canBeExact get() = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
 
     internal fun plan(options: AlarmOptions, alarms: List<Alarm>) {
         store.options = options
@@ -34,7 +35,7 @@ class Alarms(context: Context) {
 
     private fun arm(alarm: Alarm) {
         val fire = AlarmReceiver.pending(context, AlarmReceiver.FIRE, alarm.id)
-        if (Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()) {
+        if (canBeExact) {
             val show = PendingIntent.getActivity(
                 context, 0, AlarmNotifications.launchIntent(context), AlarmNotifications.PENDING_FLAGS)
             alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(alarm.at, show), fire)
@@ -53,9 +54,11 @@ class Alarms(context: Context) {
         val late = now - alarm.at
         Log.i(TAG, "Alarm $id fires ($late ms late)")
         store.planned -= alarm
+        // Without the right to exact alarms, the system itself is late.
+        val accepted = if (canBeExact) 0L else INEXACT_DELAY_MS
         when {
             // The phone was off or its clock was changed.
-            late > store.options.autoStopMs -> notifications.showMissed(listOf(alarm))
+            late > maxOf(store.options.autoStopMs, accepted) -> notifications.showMissed(listOf(alarm))
             !notifications.canRing() -> Log.w(TAG, "Alarm $id stays silent: its notifications are blocked")
             else -> {
                 val ringing = alarm.copy(since = now)
@@ -155,5 +158,8 @@ class Alarms(context: Context) {
     private companion object {
         /** Time for the service to start after an alarm fired. */
         const val SERVICE_START_MS = 10_000L
+
+        /** Longest delay of an alarm that is not exact. */
+        const val INEXACT_DELAY_MS = 3_600_000L
     }
 }

@@ -125,14 +125,16 @@ class NotificationsReminderPlatform implements ReminderPlatform {
 
   @override
   Future<void> scheduleAll(List<ReminderAlert> alerts, AlarmOptions options) async {
-    final now = DateTime.now();
-    final future = alerts.where((a) => a.fireAt.isAfter(now)).toList();
     if (!_isIos) {
       // Also without any alarm: the texts are used by the notification of
       // missed reminders after a restart of the phone.
-      await _alarms.invokeMethod<void>('schedule', androidAlarmBatch(future, options));
+      await _alarms.invokeMethod<void>('schedule', androidAlarmBatch(alerts, options));
     }
-    for (final alert in future) {
+    for (var alert in alerts) {
+      // Its time may have come while the others were being scheduled, and the
+      // system refuses a time that has passed.
+      final soonest = DateTime.now().add(const Duration(seconds: 2));
+      if (alert.fireAt.isBefore(soonest)) alert = alert.copyWith(fireAt: soonest);
       if (alert.type == ReminderType.alarm) {
         if (!_isIos) continue;
         if (await _scheduleAlarmKit(alert, options)) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:timefix/data/calendar_repository.dart';
 import 'package:timefix/data/reminders/background_refresh.dart';
 import 'package:timefix/data/reminders/reminder_platform.dart';
@@ -31,6 +32,12 @@ class _DeniedPlatform extends FakeReminderPlatform {
     requested.add(permission);
     denied.remove(permission);
   }
+}
+
+/// The system refuses the alerts.
+class _BrokenPlatform extends FakeReminderPlatform {
+  @override
+  Future<void> scheduleAll(List<ReminderAlert> alerts, AlarmOptions options) => throw StateError('refused');
 }
 
 class _RecordingRefresh implements BackgroundRefresh {
@@ -134,5 +141,22 @@ void main() {
     final settings = container.read(reminderSettingsProvider);
     expect((settings.backgroundRefresh, settings.lockScreenDetails), (false, false));
     expect(refresh.states, [true, false]);
+  });
+
+  testWidgets('accounts are synchronised at the start even when reminders fail', (tester) async {
+    final google = FakeGoogleGateway();
+    google.calendars.add(gcal.CalendarListEntry()
+      ..id = 'me'
+      ..summary = 'Agenda du compte'
+      ..accessRole = 'owner');
+    final repo = await synced(ReminderType.push);
+    await repo.upsertSource(CalendarSource(
+        id: 'google', type: SourceType.google, name: google.email, accountEmail: google.email));
+    await tester.pumpWidget(await buildTestApp(
+        repository: repo, now: now, google: google, reminders: _BrokenPlatform(),
+        prefs: {'onboardingDone': true}, syncOnStart: true));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isStateError);
+    expect((await repo.getCalendars()).map((c) => c.name), contains('Agenda du compte'));
   });
 }

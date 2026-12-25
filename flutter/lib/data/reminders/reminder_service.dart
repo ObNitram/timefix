@@ -287,18 +287,24 @@ class ReminderService {
       for (final e in previous.entries)
         if (e.value.fireAt > nowMs && next[e.key]?.sig != e.value.sig) e.key
     ];
-    final late = _lateAlerts(occurrences, local, previous.keys, now);
-    final toSchedule = [
-      for (final a in alerts)
-        if (forceAll || previous[a.id]?.sig != next[a.id]!.sig) a,
-      ...late,
-      if (forceAll) ...snoozes,
-    ];
     await _addDelivered({
       for (final e in previous.entries)
         if (e.value.fireAt <= nowMs) e.key: e.value.fireAt,
-      for (final a in late) a.id: a.fireAt.millisecondsSinceEpoch,
     }, nowMs);
+    // Lost while notifications are not allowed: the user is about to be asked.
+    final late = perms[ReminderPermission.notifications] == PermissionState.denied
+        ? const <PlannedReminder>[]
+        : _lateReminders(occurrences, local, now,
+            unsure: {for (final e in previous.entries) if (e.value.sig.isEmpty) e.key});
+    final toSchedule = [
+      for (final a in alerts)
+        if (forceAll || previous[a.id]?.sig != next[a.id]!.sig) a,
+      for (final p in late)
+        // In a moment and as a plain notification: an alarm ringing right
+        // after "Save" would be unwanted.
+        alertFor(p).copyWith(type: ReminderType.push, fireAt: now.add(const Duration(seconds: 3))),
+      if (forceAll) ...snoozes,
+    ];
     await prefs.setStringList(_calendarsKey, calendars.keys.toList());
     if (toCancel.isNotEmpty || toSchedule.isNotEmpty) {
       // Remember the ids before touching them: if this run is interrupted,
@@ -310,6 +316,8 @@ class ReminderService {
       });
       if (toCancel.isNotEmpty) await platform.cancel(toCancel);
       if (toSchedule.isNotEmpty) await platform.scheduleAll(toSchedule, options);
+      await _addDelivered(
+          {for (final p in late) p.notificationId: p.fireAt.millisecondsSinceEpoch}, nowMs);
     }
     await _saveState(next);
     await prefs.setString(_permissionsKey, fingerprint);
@@ -322,21 +330,38 @@ class ReminderService {
     ]);
   }
 
-  /// Reminders whose time passed before they could be scheduled, delivered in
-  /// a moment as plain notifications: an alarm ringing right after "Save"
-  /// would be unwanted. Those of calendars that were not there at the previous
-  /// run are skipped (new account, calendar shown again).
-  List<ReminderAlert> _lateAlerts(List<EventOccurrence> occurrences, Map<String, List<Reminder>> local,
-      Iterable<int> scheduled, DateTime now) {
+  /// Reminders whose time passed before they could be scheduled. Those of
+  /// calendars that were not there at the previous run are skipped (new
+  /// account, calendar shown again). The alerts [unsure] were being scheduled
+  /// when the last run was interrupted: twice is better than never.
+  List<PlannedReminder> _lateReminders(
+      List<EventOccurrence> occurrences, Map<String, List<Reminder>> local, DateTime now,
+      {required Set<int> unsure}) {
     final known = prefs.getStringList(_calendarsKey)?.toSet();
     if (known == null) return const [];
-    final done = {...scheduled, ..._loadDelivered().keys};
-    final at = now.add(const Duration(seconds: 3));
-    return [
+    final delivered = _loadDelivered()..removeWhere((id, _) => unsure.contains(id));
+    final late = {
       for (final p in overdueReminders(
           occurrences: occurrences, localReminders: local, now: now, within: lateFor))
-        if (known.contains(p.occurrence.event.calendarId) && done.add(p.notificationId))
-          alertFor(p).copyWith(type: ReminderType.push, fireAt: at),
+        if (known.contains(p.occurrence.event.calendarId) && !delivered.containsKey(p.notificationId))
+          p.notificationId: p,
+    };
+    if (late.isEmpty || delivered.isEmpty) return [...late.values];
+    // An occurrence edited alone, or an event moved to another calendar, has a
+    // new id: its reminder replaces one delivered at the same time, which
+    // belongs to no event any more.
+    final current = {
+      for (final o in occurrences)
+        for (final r in alertingReminders(o.event, local))
+          PlannedReminder(occurrence: o, reminder: r).notificationId,
+    };
+    final replaced = [
+      for (final e in delivered.entries)
+        if (!current.contains(e.key)) e.value,
+    ];
+    return [
+      for (final p in late.values)
+        if (!replaced.remove(p.fireAt.millisecondsSinceEpoch)) p,
     ];
   }
 
@@ -411,7 +436,16 @@ class ReminderService {
     return snoozes;
   }
 
-  /// Pending snoozes; those whose event was deleted are cancelled.
+  /// Whether an event still starts when the one of [alert] did. It can have
+  /// another id by now: one occurrence edited alone, another calendar…
+  Future<bool> _stillStarts(ReminderAlert alert) async {
+    final calendars = {for (final c in await repository.getCalendars()) c.id: c};
+    final range = DateRange(alert.start, alert.start.add(const Duration(minutes: 1)));
+    final events = await repository.eventsForRange(range, calendars.keys.toSet());
+    return expandEvents(events, calendars, range).any((o) => o.start.isAtSameMomentAs(alert.start));
+  }
+
+  /// Pending snoozes; those whose event was deleted or postponed are cancelled.
   Future<List<ReminderAlert>> _activeSnoozes(DateTime now) async {
     final snoozes = await _allSnoozes();
     final keep = <int, ReminderAlert>{};
@@ -423,9 +457,7 @@ class ReminderService {
         if (e.value.eventId == 'test') await _saveTest(e.value);
         continue;
       }
-      final eventId = e.value.eventId;
-      final exists = eventId == 'test' || await repository.getEvent(eventId) != null;
-      if (exists) {
+      if (e.value.eventId == 'test' || await _stillStarts(e.value)) {
         keep[e.key] = e.value;
       } else {
         gone.add(e.key);

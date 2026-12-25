@@ -109,6 +109,7 @@ Future<Widget> buildTestApp({
   ReminderPlatform? reminders,
   Map<String, Object> prefs = const {},
   List<Override> overrides = const [],
+  bool syncOnStart = false,
 }) async {
   tzdata.initializeTimeZones();
   SharedPreferences.setMockInitialValues(prefs);
@@ -124,6 +125,6 @@ Future<Widget> buildTestApp({
       reminderPlatformProvider.overrideWithValue(reminders ?? FakeReminderPlatform()),
       ...overrides,
     ],
-    child: const TimefixApp(syncOnStart: false),
+    child: TimefixApp(syncOnStart: syncOnStart),
   );
 }

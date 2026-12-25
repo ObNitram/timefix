@@ -8,8 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:workmanager/workmanager.dart';
 
+import '../core/time_zone.dart';
 import '../data/db/sqlite_calendar_repository.dart';
-import '../data/platform/device_time_zone.dart';
 import '../data/reminders/background_refresh.dart';
 import '../data/reminders/notifications_reminder_platform.dart';
 import '../data/reminders/refresh_handshake.dart';
@@ -44,7 +44,7 @@ Future<void> _run({required bool sync}) async {
   final presence = RefreshHandshake.listen(RefreshHandshake.job, (_) => done.future);
   try {
     tzdata.initializeTimeZones();
-    await syncDeviceTimeZone();
+    await refreshDeviceTimeZone();
     final repository = await SqliteCalendarRepository.open(shared: false);
     final container = ProviderContainer(overrides: [
       sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
@@ -73,13 +73,16 @@ Future<void> refreshInBackground(ProviderContainer container,
     final report = await container
         .read(syncServiceProvider)
         .syncAll()
-        .then<Set<String>>((r) => r.errors.keys.toSet())
+        .then<Map<String, String>>((r) => r.errors)
         .timeout(syncTime, onTimeout: () => const {});
-    for (final id in report) {
-      // Android signs in to Google silently only while the app is on screen:
-      // that is not an error of the account to show in the settings.
+    for (final MapEntry(key: id, value: failure) in report.entries) {
+      // Android signs in to Google silently only while the app is on screen,
+      // and an iPhone that was not unlocked since it started gives no password
+      // (errSecInteractionNotAllowed): that is not an error of the account to
+      // show in the settings.
       final source = await repository.getSource(id);
-      if (source == null || source.type != SourceType.google) continue;
+      if (source == null) continue;
+      if (source.type != SourceType.google && !failure.contains('-25308')) continue;
       final error = before[id]?.lastError;
       await repository.upsertSource(source.copyWith(lastError: error, clearError: error == null));
     }

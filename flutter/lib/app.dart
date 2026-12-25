@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'data/platform/device_time_zone.dart';
+import 'core/time_zone.dart';
 import 'data/platform/launch_intents.dart';
 import 'data/reminders/refresh_handshake.dart';
 import 'data/reminders/reminder_platform.dart';
@@ -340,7 +340,13 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
         ref.read(dataRevisionProvider.notifier).bump();
       }
       unawaited(_launchIntents.listen(_openLaunchRequest));
-      await _startReminders();
+      try {
+        await _startReminders();
+      } catch (e, stack) {
+        // The accounts are synchronised all the same.
+        FlutterError.reportError(FlutterErrorDetails(exception: e, stack: stack, library: 'timefix'));
+      }
+      if (!mounted) return;
       if (widget.syncOnStart) {
         await ref.read(syncControllerProvider.notifier).syncAll();
       }
@@ -357,7 +363,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   /// permissions, and remote calendars their events.
   Future<void> _onResumed() async {
     ref.invalidate(reminderPermissionsProvider);
-    final moved = await syncDeviceTimeZone();
+    final moved = await refreshDeviceTimeZone();
     if (!mounted) return;
     if (moved) ref.read(dataRevisionProvider.notifier).bump();
     await _showRingingAlarms();

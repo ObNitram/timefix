@@ -1,10 +1,17 @@
 # TimeFix CalDAV server with PostgreSQL.
 #   cp .env.example .env   # then fill in the passwords
 #   docker compose up -d
+
+# This is the file that Docker takes by default. A server started with another
+# one would come back empty, so .env must name the file.
+x-chosen-file: ${COMPOSE_FILE:?Set COMPOSE_FILE in .env to the file this server was created with, see README.md (Mise à jour)}
+
 services:
   db:
     image: postgres:17.12-alpine
     restart: unless-stopped
+    logging: &logging
+      driver: local # deletes its oldest lines, unlike the default one
     environment:
       POSTGRES_DB: timefix
       POSTGRES_USER: timefix
@@ -21,6 +28,7 @@ services:
     build: .
     image: timefix-server
     restart: unless-stopped
+    logging: *logging
     depends_on:
       db:
         condition: service_healthy

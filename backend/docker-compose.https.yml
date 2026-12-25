@@ -1,5 +1,6 @@
 # Adds HTTPS with an automatic certificate (Caddy) to one of the two other files.
-# Needs a domain name that points to this machine, and its ports 80 and 443 open.
+# Needs Docker 27, a domain name that points to this machine, and its ports 80
+# and 443 open.
 # In .env:
 #   COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
 #   TIMEFIX_DOMAIN=cal.example.org
@@ -13,6 +14,8 @@ services:
   caddy:
     image: caddy:2.11-alpine
     restart: unless-stopped
+    logging:
+      driver: local # deletes its oldest lines, unlike the default one
     depends_on:
       - server
     environment:
@@ -25,6 +28,12 @@ services:
       - "80:80"
       - "443:443"
       - "443:443/udp"
+
+# Without IPv6 here, Docker gives the same address to all the IPv6 clients, and
+# one of them could lock the accounts of the others.
+networks:
+  default:
+    enable_ipv6: ${TIMEFIX_IPV6:-true}
 
 volumes:
   caddy-data:

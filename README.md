@@ -18,6 +18,7 @@ docker compose up -d
 Le serveur n'est alors joignable que depuis la même machine, sans HTTPS. Pour
 l'utiliser avec un téléphone, suivre la partie
 [HTTPS](backend/README.md#https) : avec un nom de domaine, deux lignes à changer
-dans `.env` suffisent. Puis, dans l'application : **Ajouter un calendrier → Compte CalDAV**.
+dans `.env` suffisent. Puis, dans l'application : **Ajouter un
+calendrier → Serveur TimeFix ou CalDAV**.
 
 Voir [flutter/README.md](flutter/README.md) et [backend/README.md](backend/README.md).

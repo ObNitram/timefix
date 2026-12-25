@@ -77,6 +77,11 @@ jobs:
             echo 'It accepts an .env.example that was not edited'; exit 1
           fi
           docker compose config --quiet
+      - name: Without COMPOSE_FILE, Docker does not start with another database
+        run: |
+          if (unset COMPOSE_FILE; docker compose --env-file /dev/null config --quiet); then
+            echo 'It takes PostgreSQL without a warning'; exit 1
+          fi
       - name: Build and start the server
         run: docker compose up --build --detach
       - name: Requests to the server

@@ -80,7 +80,7 @@ class LaneLayout {
 LaneLayout layoutLanes(
     DateTime rowStart, int dayCount, List<EventOccurrence> occurrences) {
   final start = dateOnly(rowStart);
-  final end = addDays(start, dayCount);
+  final end = dayFrom(start, dayCount);
   final candidates = <(EventOccurrence, int, int, bool, bool)>[];
   for (final o in occurrences) {
     // Last day covered (end is exclusive, except for zero-length events).
@@ -90,8 +90,8 @@ LaneLayout layoutLanes(
     final last = dateOnly(lastInstant);
     if (!first.isBefore(end) || last.isBefore(start)) continue;
     final fi = first.isBefore(start) ? 0 : daysBetween(start, first);
-    final li = last.isAfter(addDays(end, -1)) ? dayCount - 1 : daysBetween(start, last);
-    candidates.add((o, fi, li, first.isBefore(start), last.isAfter(addDays(end, -1))));
+    final li = last.isAfter(dayFrom(end, -1)) ? dayCount - 1 : daysBetween(start, last);
+    candidates.add((o, fi, li, first.isBefore(start), last.isAfter(dayFrom(end, -1))));
   }
   candidates.sort((a, b) {
     final c = a.$2.compareTo(b.$2);

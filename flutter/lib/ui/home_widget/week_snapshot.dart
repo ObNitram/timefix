@@ -28,7 +28,7 @@ const _maxTitleLength = 120;
 /// Events the widget needs around [today].
 DateRange weekWidgetRange(DateTime today, int firstWeekday) {
   final current = startOfWeek(today, firstWeekday);
-  return DateRange(addDays(current, -7 * _weeksBefore), addDays(current, 7 * (_weeksAfter + 1)));
+  return DateRange(dayFrom(current, -7 * _weeksBefore), dayFrom(current, 7 * (_weeksAfter + 1)));
 }
 
 /// Everything the home-screen widget shows, to be encoded in JSON.
@@ -63,8 +63,8 @@ Map<String, Object?> weekWidgetSnapshot({
   }
 
   final weeks = [
-    for (var start = range.start; start.isBefore(range.end); start = addDays(start, 7))
-      _week(start, occurrences, event),
+    for (var week = 0; week < _weeksBefore + 1 + _weeksAfter; week++)
+      _week(dayFrom(range.start, 7 * week), occurrences, event),
   ];
   return {
     'version': 1,
@@ -75,13 +75,13 @@ Map<String, Object?> weekWidgetSnapshot({
 
 Map<String, Object?> _week(DateTime start, List<EventOccurrence> occurrences,
     Map<String, Object?> Function(EventOccurrence) event) {
-  final week = DateRange(start, addDays(start, 7));
+  final week = DateRange(start, dayFrom(start, 7));
   final shown = [for (final o in occurrences) if (week.overlaps(o.start, o.end)) o];
   final bars = [for (final o in shown) if (o.inAllDayArea) o];
   final blocks = [for (final o in shown) if (!o.inAllDayArea) o];
   final timed = [
     for (var day = 0; day < 7; day++)
-      for (final p in layoutDay(addDays(start, day), blocks, minDurationMinutes: _minMinutes)) (day, p),
+      for (final p in layoutDay(dayFrom(start, day), blocks, minDurationMinutes: _minMinutes)) (day, p),
   ];
   var from = _firstHour, to = _lastHour;
   for (final (_, p) in timed) {
@@ -90,6 +90,9 @@ Map<String, Object?> _week(DateTime start, List<EventOccurrence> occurrences,
   }
   return {
     'start': _date(start),
+    // The hours below are those of a time zone: in another one, this instant
+    // is not the beginning of the week.
+    'at': start.millisecondsSinceEpoch,
     // Hours worth showing, all of them when there is room.
     'hours': [from, to],
     'allDay': [

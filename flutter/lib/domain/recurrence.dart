@@ -70,7 +70,7 @@ class RecurrenceExpander {
       // When clocks are set forward, a time that does not exist becomes the
       // next hour: the occurrence is excluded, or repeated, under that time.
       if (!starts.add(start)) return;
-      final end = event.allDay ? addDays(start, length.inDays) : start.add(length);
+      final end = event.allDay ? dayFrom(start, length.inDays) : start.add(length);
       if (range.overlaps(start, end)) result.add((start, end));
     }
 

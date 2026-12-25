@@ -66,7 +66,7 @@ class _ScheduleViewState extends ConsumerState<ScheduleView> {
   /// Scrolls so that the anchor day (or the next displayed day) is at the top.
   void _revealAnchorDay([int attempt = 0]) {
     if (!mounted) return;
-    final ctx = _marks.firstDayFrom(_anchorDay, addDays(_anchorWeek ?? _anchorDay, 7));
+    final ctx = _marks.firstDayFrom(_anchorDay, dayFrom(_anchorWeek ?? _anchorDay, 7));
     if (ctx == null) {
       // Data not loaded yet: try again on the next frames.
       if (attempt < 60) {
@@ -126,7 +126,7 @@ class _ScheduleViewState extends ConsumerState<ScheduleView> {
               delegate: SliverChildBuilderDelegate(
                 (context, i) => _ScheduleWeek(
                   key: ValueKey('w$_generation-${-i - 1}'),
-                  weekStart: addDays(anchorWeek, -7 * (i + 1)),
+                  weekStart: dayFrom(anchorWeek, -7 * (i + 1)),
                   anchorDay: _anchorDay,
                   marks: _marks,
                   heights: _weekHeights,
@@ -138,7 +138,7 @@ class _ScheduleViewState extends ConsumerState<ScheduleView> {
               delegate: SliverChildBuilderDelegate(
                 (context, i) => _ScheduleWeek(
                   key: ValueKey('w$_generation-$i'),
-                  weekStart: addDays(anchorWeek, 7 * i),
+                  weekStart: dayFrom(anchorWeek, 7 * i),
                   anchorDay: _anchorDay,
                   marks: _marks,
                   heights: _weekHeights,
@@ -247,7 +247,7 @@ class _ScheduleWeek extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final weekEnd = addDays(weekStart, 7);
+    final weekEnd = dayFrom(weekStart, 7);
     final occurrences = ref.watch(occurrencesProvider(DateRange(weekStart, weekEnd))).value;
     final today = ref.watch(todayProvider);
     final children = <Widget>[];
@@ -260,7 +260,7 @@ class _ScheduleWeek extends ConsumerWidget {
             child: Padding(
               padding: EdgeInsets.fromLTRB(_dayColumnWidth(context) + 16, 12, 16, 8),
               child: Text(
-                formatWeekRange(context, from, addDays(weekEnd, -1)),
+                formatWeekRange(context, from, dayFrom(weekEnd, -1)),
                 style: TextStyle(
                   fontSize: 12,
                   color: Theme.of(context).colorScheme.mutedText,
@@ -271,7 +271,7 @@ class _ScheduleWeek extends ConsumerWidget {
         );
 
     for (var i = 0; i < 7; i++) {
-      final day = addDays(weekStart, i);
+      final day = dayFrom(weekStart, i);
       if (day.day == 1) {
         children.add(_Mark(
           registry: marks,

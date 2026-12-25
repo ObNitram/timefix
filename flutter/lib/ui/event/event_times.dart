@@ -151,7 +151,7 @@ class EventTimes {
 
   /// Start and end as stored in a [CalendarEvent].
   ({DateTime start, DateTime end}) toEvent() {
-    if (allDay) return (start: localDay(start), end: addDays(localDay(end), 1));
+    if (allDay) return (start: localDay(start), end: dayFrom(localDay(end), 1));
     final stored = _stored;
     DateTime instant(DateTime wall, DateTime? storedWall, DateTime? storedInstant) =>
         stored != null && zoneName == stored.zoneName && wall == storedWall

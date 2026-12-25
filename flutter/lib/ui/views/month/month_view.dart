@@ -139,11 +139,11 @@ class _WeekdayHeader extends ConsumerWidget {
               Expanded(
                 child: Center(
                   child: Text(
-                    DateFormat.EEEEE(context.localeName).format(addDays(start, i)).toUpperCase(),
+                    DateFormat.EEEEE(context.localeName).format(dayFrom(start, i)).toUpperCase(),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
-                      color: sameMonth && addDays(start, i) == today
+                      color: sameMonth && dayFrom(start, i) == today
                           ? scheme.primary
                           : scheme.mutedText,
                     ),
@@ -191,7 +191,7 @@ class _MonthPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final rows = monthGridRows(month, firstWeekday);
     final gridStart = monthGridStart(month, firstWeekday);
-    final range = DateRange(gridStart, addDays(gridStart, rows * 7));
+    final range = DateRange(gridStart, dayFrom(gridStart, rows * 7));
     final occurrences = ref.watch(occurrencesProvider(range)).value ?? const [];
     return LayoutBuilder(builder: (context, constraints) {
       final metrics = _MonthMetrics(context, constraints.maxWidth / 7);
@@ -204,7 +204,7 @@ class _MonthPage extends ConsumerWidget {
               SizedBox(
                 height: rowHeight,
                 child: _MonthWeekRow(
-                  weekStart: addDays(gridStart, r * 7),
+                  weekStart: dayFrom(gridStart, r * 7),
                   month: month,
                   occurrences: occurrences,
                   metrics: metrics,
@@ -249,9 +249,9 @@ class _MonthWeekRow extends StatelessWidget {
               for (var d = 0; d < 7; d++)
                 Expanded(
                   child: _DayCell(
-                    key: ValueKey(addDays(weekStart, d)),
-                    day: addDays(weekStart, d),
-                    inMonth: isSameMonth(addDays(weekStart, d), month),
+                    key: ValueKey(dayFrom(weekStart, d)),
+                    day: dayFrom(weekStart, d),
+                    inMonth: isSameMonth(dayFrom(weekStart, d), month),
                     occurrences: occurrences,
                     metrics: metrics,
                   ),

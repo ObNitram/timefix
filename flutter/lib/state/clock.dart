@@ -32,7 +32,7 @@ class Today extends Notifier<DateTime> {
   void _arm(DateTime now) {
     _timer?.cancel();
     // The next local midnight is not always 24 hours away (DST).
-    final wait = addDays(dateOnly(now), 1).difference(now);
+    final wait = dayFrom(now, 1).difference(now);
     _timer = Timer(wait + const Duration(seconds: 1), refresh);
   }
 }

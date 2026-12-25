@@ -79,7 +79,7 @@ class GridPageState extends ConsumerState<GridPage> {
   double? _pinchFocalViewportY;
   bool _allDayExpanded = false;
 
-  DateRange get range => DateRange(widget.firstDay, addDays(widget.firstDay, widget.dayCount));
+  DateRange get range => DateRange(widget.firstDay, dayFrom(widget.firstDay, widget.dayCount));
 
   @override
   void initState() {
@@ -111,7 +111,7 @@ class GridPageState extends ConsumerState<GridPage> {
     final local = _columns.globalToLocal(position);
     final column = local.dx ~/ (_columns.size.width / widget.dayCount);
     return (
-      day: addDays(widget.firstDay, column.clamp(0, widget.dayCount - 1)),
+      day: dayFrom(widget.firstDay, column.clamp(0, widget.dayCount - 1)),
       minute: (local.dy / widget.hourHeight * 60).round().clamp(0, 24 * 60),
     );
   }
@@ -206,7 +206,7 @@ class GridPageState extends ConsumerState<GridPage> {
     final occurrences = ref.watch(occurrencesProvider(range)).value ?? const [];
     final allDay = [for (final o in occurrences) if (o.inAllDayArea) o];
     final timed = [for (final o in occurrences) if (!o.inAllDayArea) o];
-    final days = [for (var i = 0; i < widget.dayCount; i++) addDays(widget.firstDay, i)];
+    final days = [for (var i = 0; i < widget.dayCount; i++) dayFrom(widget.firstDay, i)];
     // The headers, the all-day area and the grid share it, to stay aligned.
     final gutter = hourGutterWidth(context);
 

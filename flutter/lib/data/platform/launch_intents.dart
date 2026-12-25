@@ -179,8 +179,8 @@ DateTime? _day(Object? text) {
   if (!allDay) return (from, to == null || to.isBefore(from) ? null : to);
   final day = dateOnly(from);
   // The end is exclusive: midnight does not add a day.
-  final last = to == null || to == dateOnly(to) ? to : addDays(dateOnly(to), 1);
-  return (day, last == null || !last.isAfter(day) ? addDays(day, 1) : last);
+  final last = to == null || to == dateOnly(to) ? to : dayFrom(to, 1);
+  return (day, last == null || !last.isAfter(day) ? dayFrom(day, 1) : last);
 }
 
 String? _rule(Object? value) {

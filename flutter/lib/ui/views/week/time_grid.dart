@@ -435,7 +435,7 @@ class _BlockLayer extends ConsumerWidget {
       if (isSameDay(block.start, day)) {
         children.add(_handle(GridHandle.start, color, left + 14, top));
       }
-      if (!block.end.isAfter(addDays(day, 1))) {
+      if (!block.end.isAfter(dayFrom(day, 1))) {
         children.add(_handle(GridHandle.end, color, left + columnWidth - 15, top + height));
       }
     }

@@ -55,7 +55,7 @@ enum GridHandle {
     if (minutes.abs() * 2 < snapMinutes) return (start: block.start, end: block.end);
     final edge = this == start ? block.start : block.end;
     // An event that ends at midnight ends at the bottom of its last day.
-    final day = this == end && edge == dateOnly(edge) ? addDays(edge, -1) : dateOnly(edge);
+    final day = this == end && edge == dateOnly(edge) ? dayFrom(edge, -1) : dateOnly(edge);
     final minute = daysBetween(day, edge) * 24 * 60 + edge.hour * 60 + edge.minute + minutes;
     return resizeSpan(block.start, block.end, day: day, minute: minute, atStart: this == start);
   }

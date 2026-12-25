@@ -124,7 +124,7 @@ IcsEventEditor _single(IcsComponent component, IcsDateReader dates, CalendarEven
 CalendarEvent _occurrence(CalendarEvent series, DateTime start) => series.copyWith(
     start: start,
     end: series.allDay
-        ? addDays(start, daysBetween(series.start, series.end))
+        ? dayFrom(start, daysBetween(series.start, series.end))
         : start.add(series.duration));
 
 /// A resource and the events the parser reads in it.

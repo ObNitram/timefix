@@ -109,7 +109,7 @@ bool _samePattern(String? a, String? b) =>
     a != null && b != null && a.isNotEmpty && b.isNotEmpty && _withoutEnd(a) == _withoutEnd(b);
 
 DateTime _endFor(DateTime start, CalendarEvent event) => event.allDay
-    ? addDays(start, daysBetween(event.start, event.end))
+    ? dayFrom(start, daysBetween(event.start, event.end))
     : start.add(event.end.difference(event.start));
 
 /// The change made to a series, or to its end, by the edit of one of its

@@ -90,7 +90,7 @@ class AllDayArea extends StatelessWidget {
                             bottom: 0,
                             left: d * colW,
                             width: colW,
-                            child: _FreeDay(day: addDays(firstDay, d)),
+                            child: _FreeDay(day: dayFrom(firstDay, d)),
                           ),
                         for (final item in clip.visible)
                           Positioned(
@@ -98,7 +98,7 @@ class AllDayArea extends StatelessWidget {
                             left: item.firstDay * colW + 1,
                             width: item.span * colW - 3,
                             height: laneHeight,
-                            child: _AllDayChip(item: item, day: addDays(firstDay, item.firstDay)),
+                            child: _AllDayChip(item: item, day: dayFrom(firstDay, item.firstDay)),
                           ),
                         for (var d = 0; d < dayCount; d++)
                           if (clip.hiddenPerDay[d] > 0)

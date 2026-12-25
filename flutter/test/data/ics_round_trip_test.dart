@@ -51,7 +51,7 @@ class _Generator {
   CalendarEvent times(CalendarEvent e, DateTime day) {
     if (e.allDay) {
       final start = DateTime(day.year, day.month, day.day);
-      return e.copyWith(start: start, end: addDays(start, 1 + random.nextInt(4)));
+      return e.copyWith(start: start, end: dayFrom(start, 1 + random.nextInt(4)));
     }
     final start = at(e, day, 8 + random.nextInt(10), random.nextInt(12) * 5);
     return e.copyWith(start: start, end: start.add(Duration(minutes: random.nextInt(40) * 5)));
@@ -64,7 +64,7 @@ class _Generator {
 
   /// The date [days] after the start of [e], at the same time of the day.
   DateTime later(CalendarEvent e, int days) {
-    if (e.allDay) return addDays(e.start, days);
+    if (e.allDay) return dayFrom(e.start, days);
     final s = tz.TZDateTime.from(e.start, tz.getLocation(e.timeZone!));
     return at(e, DateTime.utc(s.year, s.month, s.day + days), s.hour, s.minute);
   }
@@ -165,7 +165,7 @@ class _Generator {
           series.copyWith(
             start: moved(series.start),
             end: series.allDay
-                ? addDays(moved(series.start), daysBetween(series.start, series.end))
+                ? dayFrom(moved(series.start), daysBetween(series.start, series.end))
                 : moved(series.start).add(series.duration),
             exdates: series.exdates.map(moved).toList(),
             rdates: series.rdates.map(moved).toList(),

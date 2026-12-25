@@ -82,7 +82,7 @@ class _MiniMonth extends ConsumerWidget {
     final start = monthGridStart(month, firstWeekday);
     final rows = monthGridRows(month, firstWeekday);
     final occurrences =
-        ref.watch(occurrencesProvider(DateRange(start, addDays(start, rows * 7)))).value ??
+        ref.watch(occurrencesProvider(DateRange(start, dayFrom(start, rows * 7)))).value ??
             const [];
     final busyDays = <DateTime>{};
     for (final o in occurrences) {
@@ -92,7 +92,7 @@ class _MiniMonth extends ConsumerWidget {
           : d;
       while (!d.isAfter(last)) {
         busyDays.add(d);
-        d = addDays(d, 1);
+        d = dayFrom(d, 1);
       }
     }
 
@@ -114,7 +114,7 @@ class _MiniMonth extends ConsumerWidget {
                   Expanded(
                     child: Center(
                       child: Text(
-                        DateFormat.EEEEE(context.localeName).format(addDays(start, i)).toUpperCase(),
+                        DateFormat.EEEEE(context.localeName).format(dayFrom(start, i)).toUpperCase(),
                         style: TextStyle(fontSize: 11, color: scheme.mutedText),
                       ),
                     ),
@@ -129,10 +129,10 @@ class _MiniMonth extends ConsumerWidget {
                   for (var c = 0; c < 7; c++)
                     Expanded(
                       child: _MiniDay(
-                        day: addDays(start, r * 7 + c),
+                        day: dayFrom(start, r * 7 + c),
                         month: month,
                         selected: selected,
-                        busy: busyDays.contains(addDays(start, r * 7 + c)),
+                        busy: busyDays.contains(dayFrom(start, r * 7 + c)),
                         onSelected: onSelected,
                       ),
                     ),

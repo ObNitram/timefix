@@ -34,7 +34,7 @@ class PositionedOccurrence {
 /// elapsed time since midnight is an hour off.
 ({int start, int end})? minutesOnDay(DateTime day, DateTime start, DateTime end) {
   final dayStart = dateOnly(day);
-  final dayEnd = addDays(dayStart, 1);
+  final dayEnd = dayFrom(dayStart, 1);
   if (!DateRange(dayStart, dayEnd).overlaps(start, end)) return null;
   final s = start.isBefore(dayStart) ? 0 : start.hour * 60 + start.minute;
   final e = end.isBefore(dayEnd) ? end.hour * 60 + end.minute : 24 * 60;

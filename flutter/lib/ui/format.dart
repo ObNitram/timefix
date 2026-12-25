@@ -80,7 +80,7 @@ String formatOccurrenceTime(BuildContext context, EventOccurrence o, {DateTime? 
   final l10n = context.l10n;
   if (o.allDay) return l10n.allDay;
   final sameDay = isSameDay(o.start, o.end) ||
-      o.end == addDays(dateOnly(o.start), 1);
+      o.end == dayFrom(o.start, 1);
   if (sameDay) {
     if (o.start == o.end) return formatTime(context, o.start);
     return '${formatTime(context, o.start)} – ${formatTime(context, o.end)}';
@@ -93,7 +93,7 @@ String formatOccurrenceTime(BuildContext context, EventOccurrence o, {DateTime? 
 /// Full date/time description used in the event details page.
 String formatOccurrenceDetails(BuildContext context, EventOccurrence o) {
   if (o.allDay) {
-    final lastDay = addDays(o.end, -1);
+    final lastDay = dayFrom(o.end, -1);
     if (!lastDay.isAfter(o.start)) return formatLongDate(context, o.start);
     return '${formatLongDate(context, o.start)} – ${formatLongDate(context, lastDay)}';
   }

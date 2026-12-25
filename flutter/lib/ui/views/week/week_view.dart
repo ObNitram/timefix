@@ -50,7 +50,7 @@ class _WeekViewState extends ConsumerState<WeekView>
   /// Pages on screen (two while swiping).
   final Map<int, GridPageState> _pages = {};
 
-  DateTime _firstDayOf(int page) => addDays(_anchor, widget.dayCount * (page - _basePage));
+  DateTime _firstDayOf(int page) => dayFrom(_anchor, widget.dayCount * (page - _basePage));
 
   int _pageOf(DateTime date) =>
       _basePage + (daysBetween(_anchor, date) / widget.dayCount).floor();

@@ -211,7 +211,7 @@ class GoogleEventWriter {
     final sameLength = edited.end.difference(edited.start) == original.end.difference(original.start);
     final source = typeChanged || !sameLength ? edited : series;
     final end = allDay
-        ? addDays(start, daysBetween(source.start, source.end))
+        ? dayFrom(start, daysBetween(source.start, source.end))
         : start.add(source.end.difference(source.start));
     final rule = edited.rrule;
     final colorChanged = edited.color != stored.color;

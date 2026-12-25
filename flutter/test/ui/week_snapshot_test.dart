@@ -101,6 +101,34 @@ void main() {
     }
   });
 
+  // In Chile, in Lebanon or in the Azores, clocks go from midnight to 1:00.
+  final lateDays = [
+    for (var day = DateTime(2026); day.year < 2028; day = dayFrom(day, 1))
+      if (day.hour != 0) day,
+  ];
+
+  test('a day that starts at 1:00 is like the others', () {
+    for (final late in lateDays) {
+      final before = dayFrom(late, -60);
+      final events = [
+        _event('night', 'Nuit', before, before.add(const Duration(minutes: 45)), rrule: 'FREQ=DAILY'),
+        _event('whole', 'Journée', before, dayFrom(before, 1), allDay: true, rrule: 'FREQ=DAILY'),
+      ];
+      for (final first in [DateTime.monday, DateTime.saturday, DateTime.sunday]) {
+        for (final days in [-20, -7, -1, 0, 1, 6, 7, 20]) {
+          final weeks = _weeks(_snapshot(events, today: dayFrom(late, days), firstWeekday: first));
+          expect(weeks, hasLength(17));
+          for (final week in weeks) {
+            final reason = '$late $days $first ${week['start']}';
+            expect([for (final e in _items(week, 'timed')) e['day']], [0, 1, 2, 3, 4, 5, 6], reason: reason);
+            expect([for (final e in _items(week, 'allDay')) (e['first'], e['last'])],
+                [for (var day = 0; day < 7; day++) (day, day)], reason: reason);
+          }
+        }
+      }
+    }
+  }, skip: lateDays.isEmpty ? 'Clocks do not change at midnight in this time zone' : false);
+
   test('overlapping events share the width of the day', () {
     final week = _weekOf(_snapshot(_example), '2026-11-09');
     final wednesday = {

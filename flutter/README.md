@@ -181,7 +181,8 @@ Kotlin et Swift.
 **iOS, à faire une fois dans Xcode** : choisir votre équipe (Signing & Capabilities)
 pour les deux cibles `Runner` et `WeekWidgetExtension`. Elles partagent le groupe
 `group.com.obnitram.timefix` ; si Xcode dit qu'il est déjà pris, le remplacer
-partout par le vôtre. Sans ce groupe, le widget reste vide.
+partout par le vôtre (`Runner.entitlements`, `WeekWidget.entitlements` et
+`WeekStore.swift`). Sans ce groupe, le widget demande seulement d'ouvrir l'app.
 
 ## Rappels et alarmes
 
@@ -358,6 +359,31 @@ code PIN de l'appareil : il refuse donc un vrai téléphone.
 ```bash
 flutter build apk --debug
 python3 ../.github/scripts/alarms_on_emulator.py build/app/outputs/flutter-apk/app-debug.apk 5080 build/emulator
+```
+
+Widget sur l'écran d'accueil du même émulateur : ajout depuis les paramètres,
+flèches, toucher un événement, un jour ou « + », événement ajouté sur un autre
+appareil pendant que l'app est fermée, mode sombre, redémarrage, minuit.
+
+```bash
+python3 ../.github/scripts/widget_on_emulator.py build/app/outputs/flutter-apk/app-debug.apk 5080 build/emulator/widget
+```
+
+Le dessin du widget Android a ses propres tests, sans émulateur (Java 21, après un
+premier `flutter build apk`). Ils gardent des images dans
+`build/timefix_widget/renderings/` :
+
+```bash
+cd android && ./gradlew :timefix_widget:testDebugUnitTest
+```
+
+Widget iOS, sur un Mac : `RunnerTests` vérifie les calculs et dessine le widget,
+`WeekWidgetUITests` l'ajoute à l'écran d'accueil d'un simulateur et le touche. La CI
+lance les deux.
+
+```bash
+flutter build ios --simulator --debug --config-only
+xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
 Captures d'écran des écrans principaux (générées dans `build/screenshots/`) :

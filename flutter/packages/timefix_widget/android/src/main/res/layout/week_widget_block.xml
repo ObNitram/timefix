@@ -18,7 +18,7 @@
         android:breakStrategy="simple"
         android:fallbackLineSpacing="false"
         android:fontFamily="sans-serif-medium"
-        android:hyphenationFrequency="none"
+        android:hyphenationFrequency="normal"
         android:importantForAccessibility="no"
         android:includeFontPadding="false"
         android:textColor="@color/week_widget_text" />

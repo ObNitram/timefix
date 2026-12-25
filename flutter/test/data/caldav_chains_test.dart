@@ -18,12 +18,16 @@ void _tests(Future<CalendarRepository> Function() open) {
   late CalDavDevice a, b;
   late CalendarSource officeAccount;
 
+  /// Called when device a is done with what it reported as saved offline.
+  late void Function() onLateAnswer;
+
   setUp(() async {
+    onLateAnswer = () {};
     home = FakeCalDavServer()
       ..addCalendar('home', 'Perso')
       ..addCalendar('work', 'Travail');
     office = FakeCalDavServer(host: 'https://office.test', user: 'alice')..addCalendar('team', 'Équipe');
-    a = CalDavDevice(await open(), home);
+    a = CalDavDevice(await open(), home, onChanged: () => onLateAnswer());
     b = CalDavDevice(await open(), home);
   });
 
@@ -115,16 +119,23 @@ void _tests(Future<CalendarRepository> Function() open) {
   test('a series edited while its cut is being sent: giving up the edit keeps the other half', () async {
     await startSeries();
     a.sync.caldav.patience = const Duration(milliseconds: 20);
+    final answered = Completer<void>();
+    onLateAnswer = answered.complete;
+    final sent = Completer<void>();
     final gate = Completer<void>();
     home.intercept = (r) async {
-      if (r.method == 'PUT' && r.headers['If-Match'] != null) await gate.future;
+      if (r.method == 'PUT' && r.headers['If-Match'] != null) {
+        if (!sent.isCompleted) sent.complete();
+        await gate.future;
+      }
       return null;
     };
     expect(await rename(a, 16, 'Pilates', scope: RecurrenceScope.thisAndFollowing), SaveOutcome.savedOffline);
+    await sent.future;
     expect(await rename(a, 2, 'Yoga doux', scope: RecurrenceScope.all), SaveOutcome.savedOffline);
     home.afterApply = (_, _) => home.intercept = offline;
     gate.complete();
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await answered.future;
     home
       ..afterApply = null
       ..intercept = null;

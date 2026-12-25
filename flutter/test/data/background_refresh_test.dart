@@ -22,12 +22,14 @@ import 'package:timefix/data/reminders/reminder_platform.dart';
 import 'package:timefix/data/sync/sync_service.dart';
 import 'package:timefix/domain/models.dart';
 import 'package:timefix/domain/reminders.dart';
+import 'package:timefix/main.dart' as timefix;
 import 'package:timefix/state/clock.dart';
 import 'package:timefix/state/providers.dart';
 import 'package:timefix/state/reminder_background.dart';
 import 'package:timefix/state/reminder_providers.dart';
 import 'package:timefix/state/settings.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import '../fakes/caldav_device.dart' show ics, vevent;
 import '../fakes/fake_caldav_server.dart';
@@ -50,6 +52,19 @@ class _SignedOutGoogle extends FakeGoogleGateway {
   @override
   Future<List<gcal.CalendarListEntry>> listCalendars({bool interactive = false}) async =>
       throw StateError('sign in needs a screen');
+}
+
+/// The phone changes time zone during the sync.
+class _SyncWhileTravelling extends Fake implements SyncService {
+  _SyncWhileTravelling(this._travel);
+
+  final void Function() _travel;
+
+  @override
+  Future<SyncReport> syncAll({bool interactive = false}) async {
+    _travel();
+    return SyncReport(const {});
+  }
 }
 
 /// A server that never answers.
@@ -208,6 +223,28 @@ void main() {
     final calendars = {for (final c in await repository.getCalendars()) c.id};
     final event = (await repository.searchEvents('Dentiste', calendars)).single;
     expect(event.timeZone, 'America/New_York');
+  });
+
+  test('the time zone may change during the sync', () async {
+    final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    const channel = MethodChannel('flutter_timezone');
+    var zone = 'Europe/Paris';
+    messenger.setMockMethodCallHandler(channel, (_) async => zone);
+    tzdata.initializeTimeZones();
+    SharedPreferences.setMockInitialValues({});
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+      repositoryProvider.overrideWithValue(InMemoryCalendarRepository()),
+      reminderPlatformProvider.overrideWithValue(FakeReminderPlatform()),
+      syncServiceProvider.overrideWithValue(_SyncWhileTravelling(() => zone = 'Asia/Tokyo')),
+    ]);
+    addTearDown(() {
+      container.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+      tzdata.initializeTimeZones();
+    });
+    await refreshInBackground(container, sync: true, syncTime: const Duration(seconds: 5));
+    expect(tz.local.name, 'Asia/Tokyo');
   });
 
   test('on iOS, passwords can be read while the phone is locked', () async {
@@ -428,6 +465,43 @@ void main() {
       expect(log, ['syncs', 'reschedules', 'closes']);
     });
 
+    test('one that asks an app that was killed leaves the data to the next app', () async {
+      final killed = ReceivePort()..close();
+      IsolateNameServer.registerPortWithName(killed.sendPort, RefreshHandshake.app);
+      final first = task('refresh', sync: true, leave: () {});
+      while (IsolateNameServer.lookupPortByName(RefreshHandshake.job) == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      final app = RefreshHandshake.reserve(RefreshHandshake.app);
+      addTearDown(app.close);
+      await stopBackgroundRefresh().timeout(const Duration(seconds: 1));
+      app.serve((_) async => log.add('app'));
+      await first;
+      expect(log, ['app']);
+    });
+
+    test('the app forgets a task that was killed', () async {
+      final killed = ReceivePort()..close();
+      IsolateNameServer.registerPortWithName(killed.sendPort, RefreshHandshake.job);
+      addTearDown(() => IsolateNameServer.removePortNameMapping(RefreshHandshake.job));
+      await stopBackgroundRefresh();
+      expect(IsolateNameServer.lookupPortByName(RefreshHandshake.job), isNull);
+    });
+
+    test('the app takes its name, then stops the task, then opens the database', () async {
+      SharedPreferences.setMockInitialValues({});
+      final named = <bool>[];
+      final job = serve(RefreshHandshake.job, (_) async {
+        named.add(IsolateNameServer.lookupPortByName(RefreshHandshake.app) != null);
+      });
+      addTearDown(job.close);
+      addTearDown(() => IsolateNameServer.removePortNameMapping(RefreshHandshake.app));
+      // main() ends when it opens the database: this test has none.
+      expect(databaseFactoryOrNull, isNull);
+      await expectLater(timefix.main(), throwsStateError);
+      expect(named, [true]);
+    });
+
     test('the app does not wait when there is no task', () async {
       final watch = Stopwatch()..start();
       await stopBackgroundRefresh();
@@ -495,10 +569,16 @@ void main() {
     });
 
     test('only a change of time zone that failed is tried again', () async {
-      final app = serve(RefreshHandshake.app, (_) async => throw StateError('disk full'));
+      final syncs = <Object?>[];
+      final app = serve(RefreshHandshake.app, (message) async {
+        syncs.add((message! as List).first);
+        throw StateError('disk full');
+      });
       addTearDown(app.close);
       expect(await send('executeTask', [rescheduleTask, null]), isFalse);
       expect(await send('executeTask', [refreshTask, null]), isTrue);
+      // The alarms do not wait for the network after a change of time zone.
+      expect(syncs, [false, true]);
     });
 
     test('a task that waits for the app stops at once', () async {

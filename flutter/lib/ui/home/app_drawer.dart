@@ -6,6 +6,7 @@ import '../../domain/models.dart';
 import '../../state/providers.dart';
 import '../../state/settings.dart';
 import '../calendars/add_calendar_screen.dart';
+import '../errors.dart';
 import '../format.dart';
 import '../settings/settings_screen.dart';
 
@@ -87,7 +88,7 @@ class AppDrawer extends ConsumerWidget {
                 ),
                 if (source.lastError != null)
                   Tooltip(
-                    message: source.lastError!,
+                    message: describeSyncError(context, source.lastError!),
                     child: Icon(Icons.sync_problem, size: 18, color: scheme.error),
                   ),
               ],

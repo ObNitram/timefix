@@ -3,9 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/colors.dart';
-import '../../data/caldav/caldav_client.dart';
-import '../../data/google/google_calendar_service.dart';
 import '../../domain/models.dart';
+import '../errors.dart';
 import '../format.dart';
 
 /// Day number, circled in blue when it is today.
@@ -100,8 +99,9 @@ class EventCard extends StatelessWidget {
   }
 }
 
-/// Bottom sheet listing the 11 palette colors, Google Calendar style.
-/// Returns the chosen color, or `null` when [allowDefault] and "default"
+/// Bottom sheet listing the colors of the palette, Google Calendar style.
+/// A [selected] color that is not one of them (chosen in another app) comes
+/// first. Returns the chosen color, or `null` when [allowDefault] and "default"
 /// is selected. The sheet result is wrapped so that "dismissed" can be told
 /// apart from "default".
 Future<({Color? color})?> showColorPickerSheet(
@@ -139,7 +139,9 @@ Future<({Color? color})?> showColorPickerSheet(
             shrinkWrap: true,
             children: [
               if (allowDefault) tile(null, context.l10n.defaultColor),
-              for (final p in calendarPalette) tile(p.color, colorName(context, p)),
+              if (selected != null && paletteColorOf(selected) == null)
+                tile(selected, colorLabel(context, selected)),
+              for (final p in pickerPalette) tile(p.color, colorLabel(context, p.color)),
             ],
           ),
         ),
@@ -161,20 +163,21 @@ class ColorSwatchRow extends StatelessWidget {
       spacing: 10,
       runSpacing: 10,
       children: [
-        for (final p in calendarPalette)
+        for (final color in [
+          if (paletteColorOf(selected) == null) selected,
+          for (final p in pickerPalette) p.color,
+        ])
           Semantics(
-            label: colorName(context, p),
-            selected: p.color == selected,
+            label: colorLabel(context, color),
+            selected: color == selected,
             button: true,
             child: GestureDetector(
-              onTap: () => onSelected(p.color),
+              onTap: () => onSelected(color),
               child: Container(
                 width: 34,
                 height: 34,
-                decoration: BoxDecoration(color: p.color, shape: BoxShape.circle),
-                child: p.color == selected
-                    ? Icon(Icons.check, color: onColor(p.color), size: 20)
-                    : null,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                child: color == selected ? Icon(Icons.check, color: onColor(color), size: 20) : null,
               ),
             ),
           ),
@@ -221,24 +224,6 @@ Future<bool> runGuarded(BuildContext context, Future<void> Function() action) as
     if (context.mounted) showSnack(context, describeError(context, e));
     return false;
   }
-}
-
-/// User-facing message for an exception.
-String describeError(BuildContext context, Object e) {
-  final l10n = context.l10n;
-  return switch (e) {
-    CalDavConflictException() => l10n.conflictError,
-    CalDavAuthException() => l10n.caldavAuthError,
-    InsecureUrlException(:final host) => l10n.insecureUrlError(host),
-    CalDavRedirectException(:final target) => l10n.serverRedirectError('$target'),
-    WrongPasswordException() => l10n.wrongPasswordError,
-    PasswordRejectedException(:final reason) => l10n.passwordRejectedError(reason ?? '').trim(),
-    GoogleAccountLimitException(:final connected) => l10n.googleAccountLimitError(connected),
-    GoogleAccountMismatchException(:final actual, :final expected) =>
-      l10n.googleAccountMismatchError(actual, expected),
-    _ when isNetworkError(e) => l10n.networkError,
-    _ => l10n.errorMessage('$e'),
-  };
 }
 
 /// Utility to keep a widget in sync with a periodic timer.

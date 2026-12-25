@@ -14,6 +14,7 @@ import 'state/reminder_settings.dart';
 import 'state/settings.dart';
 import 'ui/event/event_details_screen.dart';
 import 'ui/home/home_screen.dart';
+import 'ui/onboarding/start_screen.dart';
 import 'ui/reminders/alarm_ring_screen.dart';
 import 'ui/theme.dart';
 
@@ -38,13 +39,13 @@ class TimefixApp extends ConsumerWidget {
       themeMode: themeMode,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      home: _Bootstrap(syncOnStart: syncOnStart, child: const HomeScreen()),
+      home: _Bootstrap(syncOnStart: syncOnStart, child: const StartScreen(child: HomeScreen())),
     );
   }
 }
 
-/// Creates the default local calendar on first launch (with a localized name),
-/// starts a background synchronisation of remote sources and keeps the
+/// Gives the app a calendar when it has none (with a localized name), starts a
+/// background synchronisation of remote sources and keeps the
 /// device's reminders scheduled.
 class _Bootstrap extends ConsumerStatefulWidget {
   const _Bootstrap({required this.child, required this.syncOnStart});
@@ -236,8 +237,12 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     service.upcomingRingingListenable.addListener(_onUpcomingRingingChanged);
     _service = service;
     Future(() async {
-      await ref.read(syncServiceProvider).ensureLocalCalendar(name);
-      ref.read(dataRevisionProvider.notifier).bump();
+      // On first launch, the user chooses first: see [StartScreen].
+      if (ref.read(settingsProvider).onboardingDone &&
+          (await ref.read(repositoryProvider).getSources()).isEmpty) {
+        await ref.read(syncServiceProvider).ensureLocalCalendar(name);
+        ref.read(dataRevisionProvider.notifier).bump();
+      }
       await _startReminders();
       if (widget.syncOnStart) {
         await ref.read(syncControllerProvider.notifier).syncAll();

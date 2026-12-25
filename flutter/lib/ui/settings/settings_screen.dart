@@ -4,10 +4,14 @@ import 'package:intl/intl.dart';
 
 import '../../core/date_utils.dart';
 import '../../domain/models.dart';
+import '../../state/clock.dart';
 import '../../state/providers.dart';
 import '../../state/settings.dart';
 import '../calendars/add_calendar_screen.dart';
+import '../calendars/calendar_picker.dart';
+import '../errors.dart';
 import '../format.dart';
+import 'app_version.dart';
 import 'reminder_settings_screen.dart';
 import 'source_screen.dart';
 
@@ -21,6 +25,9 @@ class SettingsScreen extends ConsumerWidget {
     final notifier = ref.read(settingsProvider.notifier);
     final sources = ref.watch(sourcesProvider).value ?? const [];
     final calendars = ref.watch(calendarsProvider).value ?? const [];
+    final writable = ref.watch(writableCalendarsProvider);
+    final chosenCalendar = writable.where((c) => c.id == settings.defaultCalendarId).firstOrNull;
+    final version = ref.watch(appVersionProvider).value;
     final scheme = Theme.of(context).colorScheme;
 
     String weekdayLabel(int? wd) {
@@ -34,6 +41,14 @@ class SettingsScreen extends ConsumerWidget {
           ThemeMode.light => l10n.themeLight,
           ThemeMode.dark => l10n.themeDark,
         };
+
+    String defaultCalendarLabel() {
+      if (chosenCalendar != null) return chosenCalendar.name;
+      final automatic = ref.watch(defaultCalendarProvider);
+      return automatic == null
+          ? l10n.defaultCalendarAutomatic
+          : l10n.defaultCalendarAutomaticNow(automatic.name);
+    }
 
     Future<T?> choose<T>(String title, List<T> values, T current, String Function(T) label) {
       return showDialog<T>(
@@ -74,12 +89,18 @@ class SettingsScreen extends ConsumerWidget {
             },
           ),
           ListTile(
-            leading: const Icon(Icons.dark_mode_outlined),
-            title: Text(l10n.theme),
-            subtitle: Text(themeLabel(settings.themeMode)),
+            leading: const Icon(Icons.edit_calendar_outlined),
+            title: Text(l10n.defaultCalendar),
+            subtitle: Text(defaultCalendarLabel(), maxLines: 1, overflow: TextOverflow.ellipsis),
+            enabled: writable.isNotEmpty,
             onTap: () async {
-              final v = await choose(l10n.theme, ThemeMode.values, settings.themeMode, themeLabel);
-              if (v != null) notifier.setThemeMode(v);
+              final picked = await showCalendarPicker(
+                context,
+                calendars: writable,
+                selected: chosenCalendar?.id,
+                automatic: l10n.defaultCalendarAutomatic,
+              );
+              if (picked != null) notifier.setDefaultCalendar(picked.calendarId);
             },
           ),
           ListTile(
@@ -99,6 +120,30 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => Navigator.of(context)
                 .push(MaterialPageRoute<void>(builder: (_) => const ReminderSettingsScreen())),
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.event_busy_outlined),
+            title: Text(l10n.showDeclined),
+            value: settings.showDeclined,
+            onChanged: notifier.setShowDeclined,
+          ),
+          ListTile(
+            leading: const Icon(Icons.dark_mode_outlined),
+            title: Text(l10n.theme),
+            subtitle: Text(themeLabel(settings.themeMode)),
+            onTap: () async {
+              final v = await choose(l10n.theme, ThemeMode.values, settings.themeMode, themeLabel);
+              if (v != null) notifier.setThemeMode(v);
+            },
+          ),
+          // Only Android gives the colors of the wallpaper.
+          if (Theme.of(context).platform == TargetPlatform.android)
+            SwitchListTile(
+              secondary: const Icon(Icons.palette_outlined),
+              title: Text(l10n.dynamicColor),
+              subtitle: Text(l10n.dynamicColorSubtitle),
+              value: settings.dynamicColor,
+              onChanged: notifier.setDynamicColor,
+            ),
           const Divider(),
           _Header(l10n.manageCalendars),
           for (final s in sources)
@@ -111,13 +156,14 @@ class SettingsScreen extends ConsumerWidget {
               }),
               title: Text(s.type == SourceType.local ? l10n.sourceTypeLocal : s.name),
               subtitle: Text(
-                s.lastError != null
-                    ? s.lastError!
-                    : s.type == SourceType.local
-                        ? '${calendars.where((c) => c.sourceId == s.id).length} × ${l10n.calendar.toLowerCase()}'
-                        : s.lastSyncedAt == null
-                            ? l10n.neverSynced
-                            : l10n.lastSync(_formatSync(context, s.lastSyncedAt!)),
+                switch (s) {
+                  CalendarSource(:final lastError?) => describeSyncError(context, lastError),
+                  CalendarSource(type: SourceType.local) =>
+                    l10n.calendarCount(calendars.where((c) => c.sourceId == s.id).length),
+                  CalendarSource(:final lastSyncedAt?) =>
+                    l10n.lastSync(_formatSync(context, lastSyncedAt, ref.read(clockProvider)())),
+                  _ => l10n.neverSynced,
+                },
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: s.lastError != null ? TextStyle(color: scheme.error) : null,
@@ -130,23 +176,32 @@ class SettingsScreen extends ConsumerWidget {
             leading: const Icon(Icons.add),
             title: Text(l10n.addCalendar),
             onTap: () => Navigator.of(context)
-                .push(MaterialPageRoute<void>(builder: (_) => const AddCalendarScreen())),
+                .push(MaterialPageRoute<bool>(builder: (_) => const AddCalendarScreen())),
           ),
           const Divider(),
-          AboutListTile(
-            icon: const Icon(Icons.info_outline),
-            applicationName: l10n.appTitle,
-            applicationVersion: '1.0.0',
-            child: Text(l10n.about),
+          _Header(l10n.about),
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: Text(l10n.appTitle),
+            subtitle: version == null ? null : Text(l10n.appVersion(version)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.description_outlined),
+            title: Text(l10n.licenses),
+            onTap: () => showLicensePage(
+              context: context,
+              applicationName: l10n.appTitle,
+              applicationVersion: version,
+            ),
           ),
         ],
       ),
     );
   }
 
-  static String _formatSync(BuildContext context, DateTime d) {
+  static String _formatSync(BuildContext context, DateTime d, DateTime now) {
     final time = formatTime(context, d);
-    if (isSameDay(d, DateTime.now())) return time;
+    if (isSameDay(d, now)) return time;
     return '${DateFormat.MMMd(context.localeName).format(d)} $time';
   }
 }

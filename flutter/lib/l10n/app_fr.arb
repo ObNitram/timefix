@@ -38,30 +38,6 @@
   "color": "Couleur",
   "repeatNone": "Ne se répète pas",
   "repeatDaily": "Tous les jours",
-  "repeatWeekly": "Toutes les semaines le {weekday}",
-  "@repeatWeekly": {
-    "placeholders": {
-      "weekday": {
-        "type": "String"
-      }
-    }
-  },
-  "repeatMonthly": "Tous les mois le {day}",
-  "@repeatMonthly": {
-    "placeholders": {
-      "day": {
-        "type": "int"
-      }
-    }
-  },
-  "repeatYearly": "Tous les ans le {date}",
-  "@repeatYearly": {
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
-  },
   "repeatWeekdays": "Tous les jours de la semaine (du lundi au vendredi)",
   "repeatCustom": "Répétition personnalisée",
   "repeatEveryNDays": "{count, plural, =1{Tous les jours} other{Tous les {count} jours}}",
@@ -100,7 +76,7 @@
       }
     }
   },
-  "repeatOnDays": "{base}, le {days}",
+  "repeatOnDays": "{base} {days}",
   "@repeatOnDays": {
     "placeholders": {
       "base": {
@@ -157,22 +133,6 @@
   "create": "Créer",
   "invalidUrl": "URL invalide",
   "requiredField": "Champ obligatoire",
-  "icalError": "Impossible de charger le calendrier : {message}",
-  "@icalError": {
-    "placeholders": {
-      "message": {
-        "type": "String"
-      }
-    }
-  },
-  "googleError": "Connexion à Google impossible : {message}",
-  "@googleError": {
-    "placeholders": {
-      "message": {
-        "type": "String"
-      }
-    }
-  },
   "googleSingleAccountNote": "Un seul compte Google peut être connecté à la fois sur cette version.",
   "calendarAdded": "Calendrier ajouté",
   "manageCalendars": "Gérer les calendriers",
@@ -232,18 +192,9 @@
     }
   },
   "eventDeleted": "Événement supprimé",
-  "errorMessage": "Erreur : {message}",
-  "@errorMessage": {
-    "placeholders": {
-      "message": {
-        "type": "String"
-      }
-    }
-  },
   "sourceTypeLocal": "Sur cet appareil",
   "sourceTypeIcal": "Abonnement iCal",
-  "sourceTypeGoogle": "Google",
-  "noWritableCalendar": "Aucun calendrier modifiable. Ajoutez un calendrier local ou un compte Google.",
+  "noWritableCalendar": "Aucun calendrier modifiable. Connectez votre serveur TimeFix, un compte Google, ou créez un calendrier sur cet appareil.",
   "seriesInstanceNote": "Seule cette occurrence de la série sera modifiée.",
   "noEvents": "Aucun événement",
   "openMenu": "Ouvrir le menu",
@@ -263,22 +214,13 @@
   "colorGraphite": "Graphite",
   "repeat": "Répétition",
   "googleReconnect": "Reconnexion à Google nécessaire",
-  "sourceCalDav": "Compte CalDAV",
-  "sourceCalDavSubtitle": "Serveur TimeFix auto-hébergé, Nextcloud, Radicale, iCloud…",
-  "sourceTypeCalDav": "CalDAV",
+  "sourceCalDav": "Serveur TimeFix ou CalDAV",
+  "sourceCalDavSubtitle": "Votre serveur TimeFix, ou un autre serveur CalDAV compatible",
   "serverUrl": "Adresse du serveur",
   "serverUrlHint": "https://cal.exemple.fr",
   "username": "Identifiant",
   "password": "Mot de passe",
   "connect": "Se connecter",
-  "caldavError": "Connexion CalDAV impossible : {message}",
-  "@caldavError": {
-    "placeholders": {
-      "message": {
-        "type": "String"
-      }
-    }
-  },
   "caldavAuthError": "Identifiant ou mot de passe incorrect",
   "googleAccountLimitError": "Un seul compte Google à la fois : retirez d'abord {email}.",
   "@googleAccountLimitError": {
@@ -300,7 +242,6 @@
     }
   },
   "newCalendar": "Nouveau calendrier",
-  "changePassword": "Modifier le mot de passe",
   "passwordUpdated": "Mot de passe mis à jour",
   "conflictError": "Cet événement a été modifié ailleurs. Les données ont été actualisées : réessayez.",
   "caldavHelp": "Pour un serveur TimeFix, utilisez l'adresse du serveur (ex. https://cal.exemple.fr) et le compte créé par l'administrateur.",
@@ -470,7 +411,6 @@
   "fullScreenPermissionHint": "Les rappels plein écran et les alarmes ont besoin d'une autorisation pour s'afficher sur l'écran verrouillé.",
   "remindersSentinel": "Ouvrez TimeFix pour programmer vos prochains rappels.",
   "repeatSeries": "Fait partie d'une série",
-  "networkError": "Serveur injoignable. Vérifiez votre connexion.",
   "insecureUrlError": "{host} n'est pas sur votre réseau local. Utilisez une adresse https:// pour protéger votre mot de passe.",
   "@insecureUrlError": {
     "placeholders": {
@@ -487,7 +427,6 @@
       }
     }
   },
-  "wrongPasswordError": "Le mot de passe actuel est incorrect.",
   "passwordRejectedError": "Le serveur refuse ce nouveau mot de passe. {reason}",
   "@passwordRejectedError": {
     "placeholders": {
@@ -495,5 +434,394 @@
         "type": "String"
       }
     }
-  }
+  },
+  "repeatDayItem": "le {weekday}",
+  "@repeatDayItem": {
+    "placeholders": {
+      "weekday": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatMonthDayItem": "{day, plural, =1{le 1er} other{le {day}}}",
+  "@repeatMonthDayItem": {
+    "placeholders": {
+      "day": {
+        "type": "num",
+        "format": "compact"
+      }
+    }
+  },
+  "repeatLastDayItem": "le dernier jour",
+  "repeatOrdinal": "{position, select, 1{le premier} 2{le deuxième} 3{le troisième} 4{le quatrième} 5{le cinquième} m1{le dernier} m2{l'avant-dernier} other{}}",
+  "@repeatOrdinal": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatOrdinalDayItem": "{position} {weekday}",
+  "@repeatOrdinalDayItem": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      },
+      "weekday": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatWorkdayItem": "{position} jour ouvré",
+  "@repeatWorkdayItem": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatDateItem": "{day, plural, =1{le 1er {month}} other{le {day} {month}}}",
+  "@repeatDateItem": {
+    "placeholders": {
+      "day": {
+        "type": "num",
+        "format": "compact"
+      },
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatOfMonth": "{number, select, 4{d'{month}} 8{d'{month}} 10{d'{month}} other{de {month}}}",
+  "@repeatOfMonth": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      },
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatOrdinalDayOfMonthItem": "{position} {weekday} {month}",
+  "@repeatOrdinalDayOfMonthItem": {
+    "placeholders": {
+      "position": {
+        "type": "String"
+      },
+      "weekday": {
+        "type": "String"
+      },
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatCustomBased": "Personnalisé ({frequency})",
+  "@repeatCustomBased": {
+    "placeholders": {
+      "frequency": {
+        "type": "String"
+      }
+    }
+  },
+  "listAnd": "{first} et {last}",
+  "@listAnd": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatCustomChoice": "Personnalisé…",
+  "customRecurrenceTitle": "Répétition personnalisée",
+  "customRecurrenceReplaces": "Répétition actuelle : {rule}. Elle ne peut pas être modifiée ici, « Terminé » la remplacera.",
+  "@customRecurrenceReplaces": {
+    "placeholders": {
+      "rule": {
+        "type": "String"
+      }
+    }
+  },
+  "done": "Terminé",
+  "repeatEvery": "{unit, select, week{Répéter toutes les} other{Répéter tous les}}",
+  "@repeatEvery": {
+    "placeholders": {
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "repeatUnitDays": "{count, plural, =1{jour} other{jours}}",
+  "@repeatUnitDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "repeatUnitWeeks": "{count, plural, =1{semaine} other{semaines}}",
+  "@repeatUnitWeeks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "repeatUnitMonths": "mois",
+  "@repeatUnitMonths": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "repeatUnitYears": "{count, plural, =1{an} other{ans}}",
+  "@repeatUnitYears": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "repeatOnTitle": "Se répète le",
+  "repeatEnds": "Se termine",
+  "repeatEndsNever": "Jamais",
+  "repeatEndsOn": "Le",
+  "repeatEndsAfter": "Après",
+  "repeatOccurrences": "{count, plural, =1{occurrence} other{occurrences}}",
+  "@repeatOccurrences": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timeZoneSearch": "Rechercher une ville",
+  "timeZoneDevice": "Fuseau horaire de l'appareil",
+  "endBeforeStart": "La fin est avant le début.",
+  "savedOffline": "Enregistré sur cet appareil. L'envoi se fera plus tard.",
+  "notSentYet": "Modification pas encore envoyée au serveur",
+  "eventDeletedElsewhere": "Cet événement a été supprimé ailleurs.",
+  "eventMovedElsewhere": "Cet événement a été déplacé ailleurs.",
+  "editorConflict": "Cet événement a été modifié ailleurs entre-temps. Voici sa nouvelle version.",
+  "editorRestoreChanges": "Reprendre mes modifications",
+  "guestCount": "{count, plural, =1{1 invité} other{{count} invités}}",
+  "@guestCount": {
+    "placeholders": {
+      "count": {
+        "type": "num",
+        "format": "compact"
+      }
+    }
+  },
+  "guestsYes": "{count} oui",
+  "@guestsYes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "guestsNo": "{count} non",
+  "@guestsNo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "guestsMaybe": "{count} peut-être",
+  "@guestsMaybe": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "guestsWaiting": "{count} en attente",
+  "@guestsWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "guestsShowAll": "Voir les {count} invités",
+  "@guestsShowAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "guestOrganizer": "Organisateur",
+  "guestYou": "Vous",
+  "yourAnswer": "Votre réponse : {answer}",
+  "@yourAnswer": {
+    "placeholders": {
+      "answer": {
+        "type": "String"
+      }
+    }
+  },
+  "answerYes": "Oui",
+  "answerNo": "Non",
+  "answerMaybe": "Peut-être",
+  "answerWaiting": "En attente",
+  "searchPast": "Passés",
+  "defaultCalendar": "Calendrier par défaut",
+  "defaultCalendarAutomatic": "Automatique",
+  "defaultCalendarAutomaticNow": "Automatique ({name})",
+  "@defaultCalendarAutomaticNow": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "showDeclined": "Afficher les événements refusés",
+  "dynamicColor": "Couleurs du fond d'écran",
+  "dynamicColorSubtitle": "À partir d'Android 12",
+  "calendarCount": "{count, plural, =0{Aucun calendrier} =1{1 calendrier} other{{count} calendriers}}",
+  "@calendarCount": {
+    "placeholders": {
+      "count": {
+        "type": "num",
+        "format": "compact"
+      }
+    }
+  },
+  "appVersion": "Version {version}",
+  "@appVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "licenses": "Licences",
+  "showPassword": "Afficher le mot de passe",
+  "hidePassword": "Masquer le mot de passe",
+  "updateSavedPassword": "Mettre à jour le mot de passe enregistré",
+  "updateSavedPasswordSubtitle": "S'il a été changé ailleurs",
+  "updateSavedPasswordHelp": "Saisissez le mot de passe actuel de ce compte. Celui du serveur ne change pas.",
+  "changeMyPassword": "Changer mon mot de passe",
+  "changeMyPasswordSubtitle": "Sur le serveur, pour tous vos appareils",
+  "changeMyPasswordHelp": "Vos autres appareils demanderont le nouveau mot de passe.",
+  "currentPassword": "Mot de passe actuel",
+  "newPassword": "Nouveau mot de passe",
+  "repeatPassword": "Nouveau mot de passe, encore une fois",
+  "passwordTooShort": "{count} caractères au minimum",
+  "@passwordTooShort": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "passwordsDiffer": "Les deux mots de passe sont différents",
+  "wrongCurrentPassword": "Le mot de passe actuel est incorrect",
+  "passwordChanged": "Mot de passe changé",
+  "deleteServerCalendarConfirm": "Supprimer « {name} » et tous ses événements du serveur ? Ils disparaîtront de tous vos appareils, sans retour possible.",
+  "@deleteServerCalendarConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "removeSourceKept": "Rien ne sera supprimé du compte lui-même.",
+  "removeSourceWaiting": "{count, plural, =1{1 modification pas encore envoyée sera perdue.} other{{count} modifications pas encore envoyées seront perdues.}}",
+  "@removeSourceWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "num",
+        "format": "compact"
+      }
+    }
+  },
+  "connecting": "Connexion et téléchargement des calendriers…",
+  "alreadyConnected": "Ce compte est déjà connecté.",
+  "alreadySubscribed": "Vous êtes déjà abonné à ce calendrier",
+  "insecureUrlWarning": "Avec « http:// », votre mot de passe peut être lu par d'autres. Utilisez une adresse en « https:// ».",
+  "conflictsTitle": "Modifications à vérifier",
+  "conflictsNone": "Rien à vérifier",
+  "conflictsHelp": "Ces événements ont changé sur cet appareil et sur le serveur. Choisissez la version à garder.",
+  "conflictBothChanged": "Modifié sur cet appareil et sur le serveur",
+  "conflictMineDeleted": "Supprimé sur cet appareil, modifié sur le serveur",
+  "conflictTheirsDeleted": "Modifié sur cet appareil, supprimé sur le serveur",
+  "conflictKeepMine": "Garder ma version",
+  "conflictKeepTheirs": "Garder celle du serveur",
+  "conflictDeleteAnyway": "Supprimer quand même",
+  "conflictAcceptDeletion": "Accepter la suppression",
+  "bannerConflicts": "{count, plural, =1{1 modification à vérifier} other{{count} modifications à vérifier}}",
+  "@bannerConflicts": {
+    "placeholders": {
+      "count": {
+        "type": "num",
+        "format": "compact"
+      }
+    }
+  },
+  "bannerCheck": "Vérifier",
+  "bannerPassword": "{account} : mot de passe refusé",
+  "@bannerPassword": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "bannerFix": "Corriger",
+  "bannerWaiting": "{count, plural, =1{1 modification en attente d'envoi} other{{count} modifications en attente d'envoi}}",
+  "@bannerWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "num",
+        "format": "compact"
+      }
+    }
+  },
+  "bannerRetry": "Réessayer",
+  "welcomeTitle": "Bienvenue dans TimeFix",
+  "welcomeText": "Retrouvez vos calendriers sur tous vos appareils grâce à votre propre serveur, ou gardez-les uniquement sur ce téléphone.",
+  "welcomeConnect": "Me connecter à mon serveur TimeFix",
+  "welcomeWithoutAccount": "Utiliser sans compte",
+  "welcomeLater": "Vous pourrez ajouter d'autres comptes plus tard : Google, un autre serveur, un lien iCal.",
+  "errorDetails": "Détails",
+  "errorOffline": "Connexion impossible. Vérifiez votre accès à Internet et l'adresse du serveur.",
+  "errorTimeout": "Le serveur met trop de temps à répondre. Réessayez plus tard.",
+  "errorCertificate": "La connexion n'est pas sûre : le certificat du serveur n'est pas valide.",
+  "errorInsecure": "Cette adresse n'est pas protégée. Utilisez une adresse qui commence par https://.",
+  "errorForbidden": "Le serveur refuse : vous n'avez pas les droits nécessaires.",
+  "errorNotFound": "Introuvable sur le serveur. Il a peut-être été supprimé ou déplacé.",
+  "errorTooLarge": "Cet événement est trop volumineux pour le serveur.",
+  "errorTooManyRequests": "Trop de tentatives. Attendez quelques minutes avant de réessayer.",
+  "errorStorageFull": "Il n'y a plus de place sur le serveur.",
+  "errorServer": "Le serveur a rencontré un problème. Réessayez plus tard.",
+  "errorRejected": "Le serveur a refusé la demande.",
+  "errorNotACalendar": "Aucun calendrier trouvé à cette adresse.",
+  "errorReadOnly": "Ce calendrier est en lecture seule.",
+  "errorGoogleUnavailable": "La connexion à Google n'a pas fonctionné. Réessayez plus tard.",
+  "errorCancelled": "Opération annulée",
+  "errorUnknown": "Une erreur est survenue. Réessayez.",
+  "errorSavedPassword": "Mot de passe refusé par le serveur. Mettez à jour le mot de passe enregistré.",
+  "colorRadicchio": "Radicchio",
+  "colorCherryBlossom": "Fleur de cerisier",
+  "colorPumpkin": "Citrouille",
+  "colorMango": "Mangue",
+  "colorCitron": "Cédrat",
+  "colorAvocado": "Avocat",
+  "colorPistachio": "Pistache",
+  "colorEucalyptus": "Eucalyptus",
+  "colorCobalt": "Cobalt",
+  "colorWisteria": "Glycine",
+  "colorAmethyst": "Améthyste",
+  "colorCocoa": "Cacao",
+  "colorBirch": "Bouleau",
+  "colorCustom": "Personnalisée"
 }

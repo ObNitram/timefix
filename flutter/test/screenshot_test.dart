@@ -138,7 +138,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Ajouter un calendrier'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Compte CalDAV'));
+      await t.tap(find.text('Serveur TimeFix ou CalDAV'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextFormField).at(0), 'https://cal.exemple.fr');
       await t.enterText(find.byType(TextFormField).at(1), 'marie');

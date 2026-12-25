@@ -2,35 +2,48 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/colors.dart';
-import '../../core/date_utils.dart';
+import '../../data/caldav/caldav_client.dart' show CalDavConflictException;
 import '../../data/event_service.dart';
 import '../../domain/models.dart';
 import '../../domain/recurrence.dart';
-import '../../domain/series_edit.dart';
 import '../../domain/reminders.dart';
+import '../../domain/wall_clock.dart';
+import '../../state/clock.dart';
+import '../../state/providers.dart';
 import '../../state/reminder_settings.dart';
+import '../../state/settings.dart';
+import '../calendars/add_calendar_screen.dart';
+import '../calendars/calendar_picker.dart';
+import '../errors.dart';
+import '../format.dart';
 import '../reminders/reminder_list_editor.dart';
 import '../reminders/reminder_permissions.dart';
-import '../../state/providers.dart';
-import '../../state/settings.dart';
-import '../format.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import 'event_details_screen.dart' show describeRruleSafe;
+import 'custom_recurrence_screen.dart';
+import 'event_draft.dart';
+import 'event_refresh.dart';
+import 'event_times.dart';
 import 'scope_dialog.dart';
+import 'time_zone_picker.dart';
 
-/// Full screen editor to create an event or edit [occurrence].
+/// Full screen editor to create an event or edit [occurrence]. Closes with
+/// true when something was saved.
 class EventEditorScreen extends ConsumerStatefulWidget {
   const EventEditorScreen({
     super.key,
     this.occurrence,
     this.initialStart,
+    this.initialEnd,
     this.initialAllDay = false,
   });
 
   final EventOccurrence? occurrence;
   final DateTime? initialStart;
+
+  /// End of a new event, the last day of an all-day one. By default it lasts
+  /// the usual duration, or one day.
+  final DateTime? initialEnd;
   final bool initialAllDay;
 
   @override
@@ -42,15 +55,19 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   final _location = TextEditingController();
   final _description = TextEditingController();
 
-  late bool _allDay;
+  /// The occurrence being edited (null: new event). Replaced by the server's
+  /// version after a conflict.
+  late EventOccurrence? _occurrence = widget.occurrence;
 
-  /// Start and end. For all-day events [_end] is the last day (inclusive).
-  late DateTime _start;
-  late DateTime _end;
-  String? _rrule;
-  String? _calendarId;
-  Color? _color;
-  List<Reminder> _reminders = const [];
+  /// The fields as opened. A difference with [_current] is a change to save.
+  late EventDraft _initial;
+
+  /// The fields, except the texts, which are in the controllers.
+  late EventDraft _draft;
+
+  /// The user's changes, and the version they were made from, set aside when
+  /// a conflict replaced them by the server's version.
+  ({EventDraft draft, EventDraft base})? _setAside;
 
   /// False until the user changes the reminders: new events then follow the
   /// default reminders of the all-day / timed mode.
@@ -61,59 +78,53 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   List<Reminder>? _remindersBeforeSwitch;
   List<Reminder>? _remindersAfterSwitch;
 
-  /// Rule of the event as opened. Google instances do not have the one of
-  /// their series: null until it is received.
-  late String? _storedRrule = _original?.rrule;
-
-  bool _dirty = false;
+  /// Whether the last build knew about unsaved changes.
+  bool _builtDirty = false;
   bool _saving = false;
 
   /// Id of a new event, chosen once so that saving twice cannot create two.
   late final String _newEventId = ref.read(eventServiceProvider).newEventId();
 
-  bool get _isNew => widget.occurrence == null;
-  CalendarEvent? get _original => widget.occurrence?.event;
+  bool get _isNew => _occurrence == null;
+  CalendarEvent? get _original => _occurrence?.event;
 
   bool get _isGoogleInstance => _original?.recurringRemoteId != null;
 
   /// Modified occurrences can only be edited one at a time.
   bool get _isModifiedOccurrence => !_isGoogleInstance && _original?.recurrenceId != null;
 
+  /// Google instances do not have the rule of their series: not received yet,
+  /// or never when offline.
+  bool get _seriesUnknown => _isGoogleInstance && _initial.rrule == null;
+
+  EventDraft get _current =>
+      _draft.copyWith(title: _title.text, location: _location.text, description: _description.text);
+
+  bool get _dirty => _current != _initial;
+
   @override
   void initState() {
     super.initState();
-    final o = widget.occurrence;
-    if (o != null) {
-      final e = o.event;
-      _title.text = e.title;
-      _location.text = e.location ?? '';
-      _description.text = e.description ?? '';
-      _allDay = e.allDay;
-      _start = o.start;
-      _end = e.allDay ? addDays(o.end, -1) : o.end;
-      if (_end.isBefore(_start)) _end = _start;
-      _rrule = e.rrule;
-      _calendarId = e.calendarId;
-      _color = e.color;
-      _reminders = e.reminders;
-      _loadDeviceReminders(e);
-      if (_isGoogleInstance) _loadSeriesRule(e);
+    if (_occurrence case final o?) {
+      _open(EventDraft.of(o));
+      _loadDeviceReminders(o.event);
+      _loadSeriesRule(o.event);
     } else {
-      final now = DateTime.now();
-      _allDay = widget.initialAllDay;
-      _start = widget.initialStart ?? DateTime(now.year, now.month, now.day, now.hour + 1);
-      final minutes = ref.read(settingsProvider).defaultDurationMinutes;
-      _end = _allDay ? _start : _start.add(Duration(minutes: minutes));
-      _reminders = ref.read(reminderSettingsProvider).defaultsFor(allDay: _allDay);
+      final now = ref.read(clockProvider)();
+      _open(EventDraft(
+        times: EventTimes.starting(
+          widget.initialStart ?? DateTime(now.year, now.month, now.day, now.hour + 1),
+          end: widget.initialEnd,
+          allDay: widget.initialAllDay,
+          durationMinutes: ref.read(settingsProvider).defaultDurationMinutes,
+        ),
+        reminders: ref.read(reminderSettingsProvider).defaultsFor(allDay: widget.initialAllDay),
+      ));
     }
-    _initialTexts = [_title.text, _location.text, _description.text];
     for (final c in [_title, _location, _description]) {
       c.addListener(_onTextChanged);
     }
   }
-
-  /// Texts as opened, to tell edits from mere cursor moves.
-  late final List<String> _initialTexts;
 
   @override
   void dispose() {
@@ -123,223 +134,197 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     super.dispose();
   }
 
+  /// Shows [draft] as the version without changes.
+  void _open(EventDraft draft) {
+    _initial = draft;
+    _show(draft);
+  }
+
+  void _show(EventDraft draft) {
+    _draft = draft;
+    _title.text = draft.title;
+    _location.text = draft.location;
+    _description.text = draft.description;
+  }
+
   /// The first text edit rebuilds the screen, so that the back guard
   /// ([PopScope]) asks before discarding it.
   void _onTextChanged() {
-    if (_dirty) return;
-    final texts = [_title.text, _location.text, _description.text];
-    for (var i = 0; i < texts.length; i++) {
-      if (texts[i] != _initialTexts[i]) {
-        setState(() => _dirty = true);
-        return;
-      }
-    }
+    if (_dirty != _builtDirty) setState(() {});
   }
 
   /// Adds the reminders kept on this device (e.g. Google alarms).
   Future<void> _loadDeviceReminders(CalendarEvent e) async {
     final local = await ref.read(repositoryProvider).localReminders(deviceReminderKeys(e).toSet());
     if (!mounted || _remindersTouched) return;
-    if (local.isNotEmpty) setState(() => _reminders = effectiveReminders(e, local));
+    if (local.isEmpty) return;
+    final effective = effectiveReminders(e, local);
+    setState(() {
+      _initial = _initial.copyWith(reminders: effective);
+      _draft = _draft.copyWith(reminders: effective);
+    });
   }
 
   Future<void> _loadSeriesRule(CalendarEvent e) async {
+    if (!_isGoogleInstance) return;
     CalendarEvent? series;
     try {
       series = await ref.read(eventServiceProvider).googleSeriesOf(e);
     } catch (_) {
       // Offline: the rest of the event can still be read.
     }
-    if (mounted && series != null) setState(() => _rrule = _storedRrule = series!.rrule);
+    if (!mounted || series == null) return;
+    setState(() {
+      _initial = _initial.withSeries(series!);
+      _draft = _draft.withSeries(series);
+    });
   }
 
-  void _update(VoidCallback fn) => setState(() {
-        final start = _start;
-        fn();
-        _dirty = true;
-        // A rule chosen here follows the date ("every Monday" moved to a
-        // Tuesday). An event's own rule follows on save, for the occurrences
-        // the change applies to.
-        if (_rrule != null && _rrule != _storedRrule) _rrule = rruleMovedBy(_rrule!, start, _start);
-      });
+  void _update(EventDraft draft) => setState(() => _draft = draft);
+
+  void _updateTimes(EventTimes times) => _update(_draft.withTimes(times, stored: _initial.rrule));
 
   Future<void> _pickDate({required bool isStart}) async {
-    final current = isStart ? _start : _end;
+    final times = _draft.times;
     final picked = await showDatePicker(
       context: context,
-      initialDate: current,
+      initialDate: localDay(isStart ? times.start : times.end),
       firstDate: DateTime(1970),
       lastDate: DateTime(2200),
     );
-    if (picked == null) return;
-    _update(() {
-      if (isStart) {
-        final duration = _end.difference(_start);
-        _start = DateTime(picked.year, picked.month, picked.day, _start.hour, _start.minute);
-        _end = _start.add(duration);
-      } else {
-        _end = DateTime(picked.year, picked.month, picked.day, _end.hour, _end.minute);
-        if (_end.isBefore(_start)) {
-          _start = DateTime(picked.year, picked.month, picked.day, _start.hour, _start.minute);
-          if (_end.isBefore(_start)) _end = _start;
-        }
-      }
-    });
+    if (picked == null || !mounted) return;
+    _updateTimes(isStart ? times.withStartDate(picked) : times.withEndDate(picked));
   }
 
   Future<void> _pickTime({required bool isStart}) async {
-    final current = isStart ? _start : _end;
+    final times = _draft.times;
     final picked = await showTimePicker(
       context: context,
-      initialTime: TimeOfDay.fromDateTime(current),
+      initialTime: TimeOfDay.fromDateTime(isStart ? times.start : times.end),
+      // The hours typed on the keyboard are checked against this setting, not
+      // against the format shown.
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: uses24Hours(context)),
+        child: child!,
+      ),
     );
-    if (picked == null) return;
-    _update(() {
-      if (isStart) {
-        final duration = _end.difference(_start);
-        _start = DateTime(_start.year, _start.month, _start.day, picked.hour, picked.minute);
-        _end = _start.add(duration);
-      } else {
-        _end = DateTime(_end.year, _end.month, _end.day, picked.hour, picked.minute);
-        if (_end.isBefore(_start)) {
-          final minutes = ref.read(settingsProvider).defaultDurationMinutes;
-          _end = _start.add(Duration(minutes: minutes));
-        }
-      }
-    });
+    if (picked == null || !mounted) return;
+    _updateTimes(isStart
+        ? times.withStartTime(picked.hour, picked.minute)
+        : times.withEndTime(picked.hour, picked.minute));
+  }
+
+  Future<void> _pickTimeZone() async {
+    final times = _draft.times;
+    final picked = await Navigator.of(context).push(MaterialPageRoute<({String? zone})>(
+      builder: (_) => TimeZonePicker(selected: times.zoneName, at: times.start),
+    ));
+    if (picked == null || !mounted) return;
+    _updateTimes(times.withZone(picked.zone));
   }
 
   void _toggleAllDay(bool value) {
-    _update(() {
-      if (value == _allDay) return;
-      _allDay = value;
-      if (_isNew && !_remindersTouched) {
-        _reminders = ref.read(reminderSettingsProvider).defaultsFor(allDay: value);
-      } else if (_remindersBeforeSwitch != null && listEquals(_reminders, _remindersAfterSwitch)) {
-        _reminders = _remindersBeforeSwitch!;
-        _remindersBeforeSwitch = _remindersAfterSwitch = null;
-      } else {
-        // The same delay means something else for all-day events (counted
-        // from midnight): convert it.
-        _remindersBeforeSwitch = _reminders;
-        _reminders = _remindersAfterSwitch = convertRemindersForAllDay(_reminders, toAllDay: value);
-      }
-      if (!value) {
-        final now = DateTime.now();
-        _start = DateTime(_start.year, _start.month, _start.day,
-            isSameDay(_start, now) ? (now.hour + 1).clamp(0, 23) : 9);
-        final minutes = ref.read(settingsProvider).defaultDurationMinutes;
-        final end = _start.add(Duration(minutes: minutes));
-        _end = isSameDay(_end, _start)
-            ? end
-            : DateTime(_end.year, _end.month, _end.day, end.hour, end.minute);
-      }
-    });
+    if (value == _draft.times.allDay) return;
+    final List<Reminder> reminders;
+    if (_isNew && !_remindersTouched) {
+      reminders = ref.read(reminderSettingsProvider).defaultsFor(allDay: value);
+    } else if (_remindersBeforeSwitch != null && listEquals(_draft.reminders, _remindersAfterSwitch)) {
+      reminders = _remindersBeforeSwitch!;
+      _remindersBeforeSwitch = _remindersAfterSwitch = null;
+    } else {
+      // The same delay means something else for all-day events (counted
+      // from midnight): convert it.
+      _remindersBeforeSwitch = _draft.reminders;
+      reminders = _remindersAfterSwitch = convertRemindersForAllDay(_draft.reminders, toAllDay: value);
+    }
+    _update(_draft.copyWith(
+      reminders: reminders,
+      times: _draft.times.withAllDay(
+        value,
+        now: ref.read(clockProvider)(),
+        defaultMinutes: ref.read(settingsProvider).defaultDurationMinutes,
+      ),
+    ));
   }
 
   Future<void> _pickRecurrence() async {
-    final current = presetForRrule(_rrule);
-    final presets = [
-      RecurrencePreset.none,
-      RecurrencePreset.daily,
-      RecurrencePreset.weekly,
-      RecurrencePreset.monthly,
-      RecurrencePreset.yearly,
-      RecurrencePreset.weekdays,
-      if (current == RecurrencePreset.custom) RecurrencePreset.custom,
-    ];
+    final start = _draft.times.start;
+    final current = _draft.repeats ? presetForRrule(_draft.rrule, start) : RecurrencePreset.none;
+    final hasOther = _draft.repeats && (_draft.rrule == null || current == RecurrencePreset.custom);
     final picked = await showDialog<RecurrencePreset>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: Text(context.l10n.repeat),
-        children: [
-          for (final p in presets)
-            ListTile(
-              leading: Icon(p == current ? Icons.radio_button_checked : Icons.radio_button_off,
-                  color: p == current ? Theme.of(context).colorScheme.primary : null),
-              title: Text(p == RecurrencePreset.custom
-                  ? describeRrule(context, _rrule!, _start)
-                  : recurrencePresetLabel(context, p, _start)),
-              onTap: () => Navigator.pop(context, p),
-            ),
-        ],
-      ),
+      builder: (context) {
+        Widget choice(String label, {required bool selected, required VoidCallback onTap}) => ListTile(
+              leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                  color: selected ? Theme.of(context).colorScheme.primary : null),
+              title: Text(label),
+              selected: selected,
+              selectedColor: Theme.of(context).colorScheme.onSurface,
+              onTap: onTap,
+            );
+        return SimpleDialog(
+          title: Text(context.l10n.repeat),
+          children: [
+            for (final p in RecurrencePreset.values)
+              if (p != RecurrencePreset.custom)
+                choice(
+                  recurrencePresetLabel(context, p, start),
+                  selected: p == current && !hasOther,
+                  onTap: () => Navigator.pop(context, p),
+                ),
+            if (hasOther)
+              choice(_recurrenceText(context), selected: true, onTap: () => Navigator.pop(context)),
+            choice(context.l10n.repeatCustomChoice,
+                selected: false, onTap: () => Navigator.pop(context, RecurrencePreset.custom)),
+          ],
+        );
+      },
     );
-    if (picked == null || picked == RecurrencePreset.custom || picked == current) return;
-    _update(() => _rrule = rruleForPreset(picked, _start));
+    if (picked == null || !mounted) return;
+    if (picked != RecurrencePreset.custom) {
+      if (picked != current || hasOther) _update(_draft.withRule(rruleForPreset(picked, start)));
+      return;
+    }
+    final rule = await Navigator.of(context).push(MaterialPageRoute<String>(
+      fullscreenDialog: true,
+      builder: (_) => CustomRecurrenceScreen(
+        start: start,
+        rule: _draft.rrule,
+        firstWeekday: resolveFirstWeekday(context, ref.read(settingsProvider)),
+      ),
+    ));
+    if (rule != null && rule != _draft.rrule && mounted) _update(_draft.withRule(rule));
   }
 
-  Future<void> _pickCalendar(List<CalendarInfo> calendars) async {
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final c in calendars)
-              ListTile(
-                leading: CircleAvatar(radius: 8, backgroundColor: c.color),
-                title: Text(c.name),
-                trailing: c.id == _calendarId ? const Icon(Icons.check) : null,
-                onTap: () => Navigator.pop(context, c.id),
-              ),
-          ],
-        ),
-      ),
-    );
-    if (picked != null) _update(() => _calendarId = picked);
+  String _recurrenceText(BuildContext context) => switch (_draft.rrule) {
+        null when _seriesUnknown => context.l10n.repeatSeries,
+        final rule? => describeRule(context.l10n, rule, _draft.times.start, allDay: true),
+        // Dates added one by one, without a rule.
+        null => _draft.repeats ? context.l10n.repeatCustom : context.l10n.repeatNone,
+      };
+
+  Future<void> _pickCalendar(List<CalendarInfo> calendars, String current) async {
+    final picked = await showCalendarPicker(context, calendars: calendars, selected: current);
+    if (picked != null && mounted) _update(_draft.copyWith(calendarId: picked.calendarId));
   }
 
   Future<void> _pickColor(Color calendarColor) async {
     final result = await showColorPickerSheet(context,
-        selected: _color, allowDefault: true, defaultColor: calendarColor);
-    if (result != null) _update(() => _color = result.color);
-  }
-
-  CalendarEvent _buildEvent(String calendarId) {
-    final start = _allDay ? dateOnly(_start) : _start;
-    final end = _allDay ? addDays(dateOnly(_end), 1) : _end;
-    final base = _original ??
-        CalendarEvent(
-          id: _newEventId,
-          calendarId: calendarId,
-          title: '',
-          start: start,
-          end: end,
-        );
-    return CalendarEvent(
-      id: base.id,
-      calendarId: calendarId,
-      title: _title.text.trim(),
-      start: start,
-      end: end,
-      allDay: _allDay,
-      description: _description.text.trim().isEmpty ? null : _description.text.trim(),
-      location: _location.text.trim().isEmpty ? null : _location.text.trim(),
-      timeZone: base.timeZone,
-      rrule: _isGoogleInstance && _rrule == _storedRrule
-          ? null
-          : _isGoogleInstance
-              ? _rrule ?? ''
-              : _rrule,
-      exdates: base.exdates,
-      color: _color,
-      remoteId: base.remoteId,
-      recurringRemoteId: base.recurringRemoteId,
-      reminders: _reminders,
-      extraAlarms: base.extraAlarms,
-    );
+        selected: _draft.color, allowDefault: true, defaultColor: calendarColor);
+    if (result != null && mounted) _update(_draft.withColor(result.color));
   }
 
   Future<void> _save(String calendarId) async {
     final l10n = context.l10n;
-    final edited = _buildEvent(calendarId);
     final service = ref.read(eventServiceProvider);
-    RecurrenceScope? scope;
+    final repository = ref.read(repositoryProvider);
+    final occurrence = _occurrence;
     final original = _original;
+    final draft = _current;
+    final edited = draft.toEvent(calendarId: calendarId, newId: _newEventId, occurrence: occurrence, seriesRule: _initial.rrule);
+    RecurrenceScope? scope;
     if (original != null && (original.isRecurring || _isGoogleInstance)) {
-      final ruleChanged = _rrule != _storedRrule;
+      final ruleChanged = draft.rrule != _initial.rrule || !listEquals(draft.rdates, _initial.rdates);
       final s = await askRecurrenceScope(
         context,
         title: l10n.editRecurringTitle,
@@ -353,33 +338,75 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     }
     if (!mounted) return;
     setState(() => _saving = true);
-    final ok = await runGuarded(context, () async {
-      if (original == null) {
-        await service.create(edited);
-      } else {
-        await service.update(original: widget.occurrence!, edited: edited, scope: scope);
+    final revision = ref.read(dataRevisionProvider.notifier);
+    SaveOutcome? outcome;
+    Object? error;
+    try {
+      if (occurrence == null) {
+        outcome = await service.create(edited);
+      } else if (await repository.getEvent(occurrence.event.id) != null) {
+        outcome = await service.update(original: occurrence, edited: edited, scope: scope);
       }
-      ref.read(dataRevisionProvider.notifier).bump();
-    });
+      // An event saved in a hidden calendar would seem lost.
+      final calendar = outcome == null ? null : await repository.getCalendar(calendarId);
+      if (calendar != null && !calendar.visible) {
+        await repository.upsertCalendar(calendar.copyWith(visible: true));
+      }
+    } catch (e) {
+      error = e;
+    } finally {
+      // Even after a failure: a conflict refreshes the stored events.
+      revision.bump();
+    }
     if (!mounted) return;
-    if (!ok) {
+    if (error != null || outcome == null) {
       setState(() => _saving = false);
+      if (occurrence != null && (error == null || error is CalDavConflictException)) {
+        await _reopen(occurrence, draft);
+      } else {
+        showSnack(context, describeError(context, error!));
+      }
       return;
     }
     // Saving stays disabled until the editor is closed.
-    _dirty = false;
+    if (outcome == SaveOutcome.savedOffline) showSnack(context, l10n.savedOffline);
     await ensureReminderPermissions(context, edited.reminders);
     if (mounted) Navigator.of(context).pop(true);
+  }
+
+  /// The event was changed (or deleted) elsewhere: shows its new version and
+  /// sets the user's changes aside.
+  Future<void> _reopen(EventOccurrence old, EventDraft mine) async {
+    final (event, fresh) = await reloadOccurrence(ref.read(repositoryProvider), old);
+    if (!mounted) return;
+    if (fresh == null) {
+      showSnack(context, event == null ? context.l10n.eventDeletedElsewhere : context.l10n.eventMovedElsewhere);
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() {
+      _setAside = (draft: mine, base: _initial);
+      _occurrence = fresh;
+      _remindersBeforeSwitch = _remindersAfterSwitch = null;
+      _open(EventDraft.of(fresh));
+    });
+    await _loadDeviceReminders(fresh.event);
+    await _loadSeriesRule(fresh.event);
+  }
+
+  void _restoreMyChanges() {
+    final aside = _setAside!;
+    setState(() {
+      _setAside = null;
+      _show(aside.draft.rebase(base: aside.base, onto: _initial));
+    });
   }
 
   Future<void> _confirmDiscard() async {
     final l10n = context.l10n;
     final discard = await confirmDialog(context,
         title: l10n.discardChangesTitle, confirmLabel: l10n.discard);
-    if (discard && mounted) {
-      _dirty = false;
-      Navigator.of(context).pop();
-    }
+    if (discard && mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -388,8 +415,14 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     final scheme = Theme.of(context).colorScheme;
     final writable = ref.watch(writableCalendarsProvider);
     final calendarsById = ref.watch(calendarsByIdProvider);
-    _calendarId ??= writable.isEmpty ? null : writable.first.id;
-    final calendar = _calendarId == null ? null : calendarsById[_calendarId];
+    final sources = ref.watch(sourcesByIdProvider);
+    final calendar = calendarsById[_draft.calendarId] ?? ref.watch(defaultCalendarProvider);
+    // Sources are needed too: the default calendar depends on them.
+    final loading = [ref.watch(calendarsProvider), ref.watch(sourcesProvider)]
+        .any((value) => value.isLoading && !value.hasValue);
+    final times = _draft.times;
+    final dirty = _builtDirty = _dirty;
+    final error = times.endsBeforeStart;
 
     // Members of a series stay in its calendar.
     final calendarChoices = _isGoogleInstance || _isModifiedOccurrence
@@ -397,7 +430,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
         : writable;
 
     return PopScope(
-      canPop: !_dirty,
+      canPop: !dirty,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _confirmDiscard();
       },
@@ -412,7 +445,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: FilledButton(
-                onPressed: calendar == null || _saving ? null : () => _save(calendar.id),
+                onPressed: calendar == null || _saving || error ? null : () => _save(calendar.id),
                 child: _saving
                     ? const SizedBox(
                         width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
@@ -422,15 +455,17 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
           ],
         ),
         body: calendar == null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text(l10n.noWritableCalendar, textAlign: TextAlign.center),
-                ),
-              )
+            ? loading
+                ? const Center(child: CircularProgressIndicator())
+                : const _NoWritableCalendar()
             : ListView(
                 padding: const EdgeInsets.only(bottom: 32),
                 children: [
+                  if (_setAside != null)
+                    _ConflictNotice(
+                      hasChanges: _setAside!.draft != _setAside!.base,
+                      onRestore: _restoreMyChanges,
+                    ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(64, 8, 16, 8),
                     child: TextField(
@@ -450,39 +485,44 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                     child: Row(
                       children: [
                         Expanded(child: Text(l10n.allDay, style: const TextStyle(fontSize: 16))),
-                        Switch(value: _allDay, onChanged: _toggleAllDay),
+                        Switch(value: times.allDay, onChanged: _toggleAllDay),
                       ],
                     ),
                   ),
                   _DateTimeRow(
-                    date: formatShortDate(context, _start),
-                    time: _allDay ? null : formatTime(context, _start),
+                    date: formatShortDate(context, times.start),
+                    time: times.allDay ? null : formatTime(context, times.start),
                     onDate: () => _pickDate(isStart: true),
                     onTime: () => _pickTime(isStart: true),
                   ),
                   _DateTimeRow(
-                    date: formatShortDate(context, _end),
-                    time: _allDay ? null : formatTime(context, _end),
+                    date: formatShortDate(context, times.end),
+                    time: times.allDay ? null : formatTime(context, times.end),
+                    error: error,
                     onDate: () => _pickDate(isStart: false),
                     onTime: () => _pickTime(isStart: false),
                   ),
+                  if (error)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(64, 0, 16, 8),
+                      child: Text(l10n.endBeforeStart, style: TextStyle(color: scheme.error)),
+                    ),
+                  if (!times.allDay)
+                    _EditorRow(
+                      icon: Icons.public,
+                      onTap: _pickTimeZone,
+                      child: Text(
+                        times.zone == null ? deviceZoneLabel(context) : zoneCity(times.zoneName!),
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                    ),
                   _EditorRow(
                     icon: Icons.repeat,
-                    onTap: _isModifiedOccurrence || (_isGoogleInstance && _storedRrule == null)
-                        ? null
-                        : _pickRecurrence,
+                    onTap: _isModifiedOccurrence || _seriesUnknown ? null : _pickRecurrence,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          _rrule != null
-                              ? describeRruleSafe(context,
-                                  _buildEvent(calendar.id).copyWith(start: _start, rrule: _rrule))
-                              : _isGoogleInstance && _storedRrule == null
-                                  ? l10n.repeatSeries
-                                  : l10n.repeatNone,
-                          style: const TextStyle(fontSize: 16),
-                        ),
+                        Text(_recurrenceText(context), style: const TextStyle(fontSize: 16)),
                         if (_isModifiedOccurrence)
                           Text(l10n.seriesInstanceNote,
                               style: TextStyle(fontSize: 12, color: scheme.mutedText)),
@@ -491,22 +531,34 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                   ),
                   const Divider(),
                   ReminderListEditor(
-                    reminders: _reminders,
-                    allDay: _allDay,
-                    onChanged: (list) => _update(() {
-                      _reminders = list;
+                    reminders: _draft.reminders,
+                    allDay: times.allDay,
+                    onChanged: (list) {
                       _remindersTouched = true;
-                    }),
+                      _update(_draft.copyWith(reminders: list));
+                    },
                   ),
                   const Divider(),
                   _EditorRow(
                     icon: Icons.calendar_today_outlined,
-                    onTap: calendarChoices.length > 1 ? () => _pickCalendar(calendarChoices) : null,
+                    onTap: calendarChoices.length > 1
+                        ? () => _pickCalendar(calendarChoices, calendar.id)
+                        : null,
                     child: Row(
                       children: [
                         CircleAvatar(radius: 6, backgroundColor: calendar.color),
                         const SizedBox(width: 12),
-                        Expanded(child: Text(calendar.name, style: const TextStyle(fontSize: 16))),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(calendar.name, style: const TextStyle(fontSize: 16)),
+                              if (sources[calendar.sourceId] case final source?)
+                                Text(accountLabel(context, source),
+                                    style: TextStyle(fontSize: 12, color: scheme.mutedText)),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -515,14 +567,13 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                     onTap: () => _pickColor(calendar.color),
                     child: Row(
                       children: [
-                        CircleAvatar(radius: 6, backgroundColor: _color ?? calendar.color),
+                        CircleAvatar(radius: 6, backgroundColor: _draft.color ?? calendar.color),
                         const SizedBox(width: 12),
                         Text(
-                          _color == null
-                              ? l10n.defaultColor
-                              : colorName(context,
-                                  calendarPalette.firstWhere((p) => p.color == _color,
-                                      orElse: () => calendarPalette.last)),
+                          switch (_draft.color) {
+                            null => l10n.defaultColor,
+                            final color => colorLabel(context, color),
+                          },
                           style: const TextStyle(fontSize: 16),
                         ),
                       ],
@@ -533,6 +584,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                     icon: Icons.place_outlined,
                     child: TextField(
                       controller: _location,
+                      textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
                           hintText: l10n.addLocation, border: InputBorder.none),
                     ),
@@ -551,6 +603,64 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
                   ),
                 ],
               ),
+      ),
+    );
+  }
+}
+
+/// Shown instead of the form when there is nowhere to save an event.
+class _NoWritableCalendar extends StatelessWidget {
+  const _NoWritableCalendar();
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(context.l10n.noWritableCalendar, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              FilledButton.tonal(
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => const AddCalendarScreen())),
+                child: Text(context.l10n.addCalendar),
+              ),
+            ],
+          ),
+        ),
+      );
+}
+
+/// Tells that the server's version replaced the one being edited.
+class _ConflictNotice extends StatelessWidget {
+  const _ConflictNotice({required this.hasChanges, required this.onRestore});
+
+  /// Whether there is something to restore.
+  final bool hasChanges;
+  final VoidCallback onRestore;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(context.l10n.editorConflict, style: TextStyle(color: scheme.onSecondaryContainer)),
+            if (hasChanges)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(onPressed: onRestore, child: Text(context.l10n.editorRestoreChanges)),
+              )
+            else
+              const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }
@@ -585,16 +695,25 @@ class _EditorRow extends StatelessWidget {
 }
 
 class _DateTimeRow extends StatelessWidget {
-  const _DateTimeRow({required this.date, required this.time, required this.onDate, required this.onTime});
+  const _DateTimeRow({
+    required this.date,
+    required this.time,
+    this.error = false,
+    required this.onDate,
+    required this.onTime,
+  });
 
   final String date;
   final String? time;
+  final bool error;
   final VoidCallback onDate;
   final VoidCallback onTime;
 
   @override
   Widget build(BuildContext context) {
     const style = TextStyle(fontSize: 16);
+    final scheme = Theme.of(context).colorScheme;
+    final color = error ? scheme.error : scheme.onSurface;
     return Padding(
       padding: const EdgeInsets.only(left: 52, right: 4),
       child: Row(
@@ -603,7 +722,7 @@ class _DateTimeRow extends StatelessWidget {
             child: TextButton(
               style: TextButton.styleFrom(
                 alignment: Alignment.centerLeft,
-                foregroundColor: Theme.of(context).colorScheme.onSurface,
+                foregroundColor: color,
               ),
               onPressed: onDate,
               child: Text(date, style: style),
@@ -611,7 +730,7 @@ class _DateTimeRow extends StatelessWidget {
           ),
           if (time != null)
             TextButton(
-              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
+              style: TextButton.styleFrom(foregroundColor: color),
               onPressed: onTime,
               child: Text(time!, style: style),
             ),

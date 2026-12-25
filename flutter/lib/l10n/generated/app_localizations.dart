@@ -326,24 +326,6 @@ abstract class AppLocalizations {
   /// **'Tous les jours'**
   String get repeatDaily;
 
-  /// No description provided for @repeatWeekly.
-  ///
-  /// In fr, this message translates to:
-  /// **'Toutes les semaines le {weekday}'**
-  String repeatWeekly(String weekday);
-
-  /// No description provided for @repeatMonthly.
-  ///
-  /// In fr, this message translates to:
-  /// **'Tous les mois le {day}'**
-  String repeatMonthly(int day);
-
-  /// No description provided for @repeatYearly.
-  ///
-  /// In fr, this message translates to:
-  /// **'Tous les ans le {date}'**
-  String repeatYearly(String date);
-
   /// No description provided for @repeatWeekdays.
   ///
   /// In fr, this message translates to:
@@ -383,7 +365,7 @@ abstract class AppLocalizations {
   /// No description provided for @repeatOnDays.
   ///
   /// In fr, this message translates to:
-  /// **'{base}, le {days}'**
+  /// **'{base} {days}'**
   String repeatOnDays(String base, String days);
 
   /// No description provided for @repeatUntil.
@@ -499,18 +481,6 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Champ obligatoire'**
   String get requiredField;
-
-  /// No description provided for @icalError.
-  ///
-  /// In fr, this message translates to:
-  /// **'Impossible de charger le calendrier : {message}'**
-  String icalError(String message);
-
-  /// No description provided for @googleError.
-  ///
-  /// In fr, this message translates to:
-  /// **'Connexion à Google impossible : {message}'**
-  String googleError(String message);
 
   /// No description provided for @googleSingleAccountNote.
   ///
@@ -650,12 +620,6 @@ abstract class AppLocalizations {
   /// **'Événement supprimé'**
   String get eventDeleted;
 
-  /// No description provided for @errorMessage.
-  ///
-  /// In fr, this message translates to:
-  /// **'Erreur : {message}'**
-  String errorMessage(String message);
-
   /// No description provided for @sourceTypeLocal.
   ///
   /// In fr, this message translates to:
@@ -668,16 +632,10 @@ abstract class AppLocalizations {
   /// **'Abonnement iCal'**
   String get sourceTypeIcal;
 
-  /// No description provided for @sourceTypeGoogle.
-  ///
-  /// In fr, this message translates to:
-  /// **'Google'**
-  String get sourceTypeGoogle;
-
   /// No description provided for @noWritableCalendar.
   ///
   /// In fr, this message translates to:
-  /// **'Aucun calendrier modifiable. Ajoutez un calendrier local ou un compte Google.'**
+  /// **'Aucun calendrier modifiable. Connectez votre serveur TimeFix, un compte Google, ou créez un calendrier sur cet appareil.'**
   String get noWritableCalendar;
 
   /// No description provided for @seriesInstanceNote.
@@ -797,20 +755,14 @@ abstract class AppLocalizations {
   /// No description provided for @sourceCalDav.
   ///
   /// In fr, this message translates to:
-  /// **'Compte CalDAV'**
+  /// **'Serveur TimeFix ou CalDAV'**
   String get sourceCalDav;
 
   /// No description provided for @sourceCalDavSubtitle.
   ///
   /// In fr, this message translates to:
-  /// **'Serveur TimeFix auto-hébergé, Nextcloud, Radicale, iCloud…'**
+  /// **'Votre serveur TimeFix, ou un autre serveur CalDAV compatible'**
   String get sourceCalDavSubtitle;
-
-  /// No description provided for @sourceTypeCalDav.
-  ///
-  /// In fr, this message translates to:
-  /// **'CalDAV'**
-  String get sourceTypeCalDav;
 
   /// No description provided for @serverUrl.
   ///
@@ -842,12 +794,6 @@ abstract class AppLocalizations {
   /// **'Se connecter'**
   String get connect;
 
-  /// No description provided for @caldavError.
-  ///
-  /// In fr, this message translates to:
-  /// **'Connexion CalDAV impossible : {message}'**
-  String caldavError(String message);
-
   /// No description provided for @caldavAuthError.
   ///
   /// In fr, this message translates to:
@@ -871,12 +817,6 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Nouveau calendrier'**
   String get newCalendar;
-
-  /// No description provided for @changePassword.
-  ///
-  /// In fr, this message translates to:
-  /// **'Modifier le mot de passe'**
-  String get changePassword;
 
   /// No description provided for @passwordUpdated.
   ///
@@ -1370,12 +1310,6 @@ abstract class AppLocalizations {
   /// **'Fait partie d\'une série'**
   String get repeatSeries;
 
-  /// No description provided for @networkError.
-  ///
-  /// In fr, this message translates to:
-  /// **'Serveur injoignable. Vérifiez votre connexion.'**
-  String get networkError;
-
   /// No description provided for @insecureUrlError.
   ///
   /// In fr, this message translates to:
@@ -1388,17 +1322,813 @@ abstract class AppLocalizations {
   /// **'Ce serveur renvoie vers {url}. Si vous faites confiance à cette adresse, saisissez-la directement.'**
   String serverRedirectError(String url);
 
-  /// No description provided for @wrongPasswordError.
-  ///
-  /// In fr, this message translates to:
-  /// **'Le mot de passe actuel est incorrect.'**
-  String get wrongPasswordError;
-
   /// No description provided for @passwordRejectedError.
   ///
   /// In fr, this message translates to:
   /// **'Le serveur refuse ce nouveau mot de passe. {reason}'**
   String passwordRejectedError(String reason);
+
+  /// No description provided for @repeatDayItem.
+  ///
+  /// In fr, this message translates to:
+  /// **'le {weekday}'**
+  String repeatDayItem(String weekday);
+
+  /// No description provided for @repeatMonthDayItem.
+  ///
+  /// In fr, this message translates to:
+  /// **'{day, plural, =1{le 1er} other{le {day}}}'**
+  String repeatMonthDayItem(num day);
+
+  /// No description provided for @repeatLastDayItem.
+  ///
+  /// In fr, this message translates to:
+  /// **'le dernier jour'**
+  String get repeatLastDayItem;
+
+  /// No description provided for @repeatOrdinal.
+  ///
+  /// In fr, this message translates to:
+  /// **'{position, select, 1{le premier} 2{le deuxième} 3{le troisième} 4{le quatrième} 5{le cinquième} m1{le dernier} m2{l\'avant-dernier} other{}}'**
+  String repeatOrdinal(String position);
+
+  /// No description provided for @repeatOrdinalDayItem.
+  ///
+  /// In fr, this message translates to:
+  /// **'{position} {weekday}'**
+  String repeatOrdinalDayItem(String position, String weekday);
+
+  /// No description provided for @repeatWorkdayItem.
+  ///
+  /// In fr, this message translates to:
+  /// **'{position} jour ouvré'**
+  String repeatWorkdayItem(String position);
+
+  /// No description provided for @repeatDateItem.
+  ///
+  /// In fr, this message translates to:
+  /// **'{day, plural, =1{le 1er {month}} other{le {day} {month}}}'**
+  String repeatDateItem(num day, String month);
+
+  /// No description provided for @repeatOfMonth.
+  ///
+  /// In fr, this message translates to:
+  /// **'{number, select, 4{d\'{month}} 8{d\'{month}} 10{d\'{month}} other{de {month}}}'**
+  String repeatOfMonth(String number, String month);
+
+  /// No description provided for @repeatOrdinalDayOfMonthItem.
+  ///
+  /// In fr, this message translates to:
+  /// **'{position} {weekday} {month}'**
+  String repeatOrdinalDayOfMonthItem(
+    String position,
+    String weekday,
+    String month,
+  );
+
+  /// No description provided for @repeatCustomBased.
+  ///
+  /// In fr, this message translates to:
+  /// **'Personnalisé ({frequency})'**
+  String repeatCustomBased(String frequency);
+
+  /// No description provided for @listAnd.
+  ///
+  /// In fr, this message translates to:
+  /// **'{first} et {last}'**
+  String listAnd(String first, String last);
+
+  /// No description provided for @repeatCustomChoice.
+  ///
+  /// In fr, this message translates to:
+  /// **'Personnalisé…'**
+  String get repeatCustomChoice;
+
+  /// No description provided for @customRecurrenceTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Répétition personnalisée'**
+  String get customRecurrenceTitle;
+
+  /// No description provided for @customRecurrenceReplaces.
+  ///
+  /// In fr, this message translates to:
+  /// **'Répétition actuelle : {rule}. Elle ne peut pas être modifiée ici, « Terminé » la remplacera.'**
+  String customRecurrenceReplaces(String rule);
+
+  /// No description provided for @done.
+  ///
+  /// In fr, this message translates to:
+  /// **'Terminé'**
+  String get done;
+
+  /// No description provided for @repeatEvery.
+  ///
+  /// In fr, this message translates to:
+  /// **'{unit, select, week{Répéter toutes les} other{Répéter tous les}}'**
+  String repeatEvery(String unit);
+
+  /// No description provided for @repeatUnitDays.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{jour} other{jours}}'**
+  String repeatUnitDays(int count);
+
+  /// No description provided for @repeatUnitWeeks.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{semaine} other{semaines}}'**
+  String repeatUnitWeeks(int count);
+
+  /// No description provided for @repeatUnitMonths.
+  ///
+  /// In fr, this message translates to:
+  /// **'mois'**
+  String repeatUnitMonths(int count);
+
+  /// No description provided for @repeatUnitYears.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{an} other{ans}}'**
+  String repeatUnitYears(int count);
+
+  /// No description provided for @repeatOnTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Se répète le'**
+  String get repeatOnTitle;
+
+  /// No description provided for @repeatEnds.
+  ///
+  /// In fr, this message translates to:
+  /// **'Se termine'**
+  String get repeatEnds;
+
+  /// No description provided for @repeatEndsNever.
+  ///
+  /// In fr, this message translates to:
+  /// **'Jamais'**
+  String get repeatEndsNever;
+
+  /// No description provided for @repeatEndsOn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le'**
+  String get repeatEndsOn;
+
+  /// No description provided for @repeatEndsAfter.
+  ///
+  /// In fr, this message translates to:
+  /// **'Après'**
+  String get repeatEndsAfter;
+
+  /// No description provided for @repeatOccurrences.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{occurrence} other{occurrences}}'**
+  String repeatOccurrences(int count);
+
+  /// No description provided for @timeZoneSearch.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rechercher une ville'**
+  String get timeZoneSearch;
+
+  /// No description provided for @timeZoneDevice.
+  ///
+  /// In fr, this message translates to:
+  /// **'Fuseau horaire de l\'appareil'**
+  String get timeZoneDevice;
+
+  /// No description provided for @endBeforeStart.
+  ///
+  /// In fr, this message translates to:
+  /// **'La fin est avant le début.'**
+  String get endBeforeStart;
+
+  /// No description provided for @savedOffline.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistré sur cet appareil. L\'envoi se fera plus tard.'**
+  String get savedOffline;
+
+  /// No description provided for @notSentYet.
+  ///
+  /// In fr, this message translates to:
+  /// **'Modification pas encore envoyée au serveur'**
+  String get notSentYet;
+
+  /// No description provided for @eventDeletedElsewhere.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cet événement a été supprimé ailleurs.'**
+  String get eventDeletedElsewhere;
+
+  /// No description provided for @eventMovedElsewhere.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cet événement a été déplacé ailleurs.'**
+  String get eventMovedElsewhere;
+
+  /// No description provided for @editorConflict.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cet événement a été modifié ailleurs entre-temps. Voici sa nouvelle version.'**
+  String get editorConflict;
+
+  /// No description provided for @editorRestoreChanges.
+  ///
+  /// In fr, this message translates to:
+  /// **'Reprendre mes modifications'**
+  String get editorRestoreChanges;
+
+  /// No description provided for @guestCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 invité} other{{count} invités}}'**
+  String guestCount(num count);
+
+  /// No description provided for @guestsYes.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} oui'**
+  String guestsYes(int count);
+
+  /// No description provided for @guestsNo.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} non'**
+  String guestsNo(int count);
+
+  /// No description provided for @guestsMaybe.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} peut-être'**
+  String guestsMaybe(int count);
+
+  /// No description provided for @guestsWaiting.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} en attente'**
+  String guestsWaiting(int count);
+
+  /// No description provided for @guestsShowAll.
+  ///
+  /// In fr, this message translates to:
+  /// **'Voir les {count} invités'**
+  String guestsShowAll(int count);
+
+  /// No description provided for @guestOrganizer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Organisateur'**
+  String get guestOrganizer;
+
+  /// No description provided for @guestYou.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vous'**
+  String get guestYou;
+
+  /// No description provided for @yourAnswer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre réponse : {answer}'**
+  String yourAnswer(String answer);
+
+  /// No description provided for @answerYes.
+  ///
+  /// In fr, this message translates to:
+  /// **'Oui'**
+  String get answerYes;
+
+  /// No description provided for @answerNo.
+  ///
+  /// In fr, this message translates to:
+  /// **'Non'**
+  String get answerNo;
+
+  /// No description provided for @answerMaybe.
+  ///
+  /// In fr, this message translates to:
+  /// **'Peut-être'**
+  String get answerMaybe;
+
+  /// No description provided for @answerWaiting.
+  ///
+  /// In fr, this message translates to:
+  /// **'En attente'**
+  String get answerWaiting;
+
+  /// No description provided for @searchPast.
+  ///
+  /// In fr, this message translates to:
+  /// **'Passés'**
+  String get searchPast;
+
+  /// No description provided for @defaultCalendar.
+  ///
+  /// In fr, this message translates to:
+  /// **'Calendrier par défaut'**
+  String get defaultCalendar;
+
+  /// No description provided for @defaultCalendarAutomatic.
+  ///
+  /// In fr, this message translates to:
+  /// **'Automatique'**
+  String get defaultCalendarAutomatic;
+
+  /// No description provided for @defaultCalendarAutomaticNow.
+  ///
+  /// In fr, this message translates to:
+  /// **'Automatique ({name})'**
+  String defaultCalendarAutomaticNow(String name);
+
+  /// No description provided for @showDeclined.
+  ///
+  /// In fr, this message translates to:
+  /// **'Afficher les événements refusés'**
+  String get showDeclined;
+
+  /// No description provided for @dynamicColor.
+  ///
+  /// In fr, this message translates to:
+  /// **'Couleurs du fond d\'écran'**
+  String get dynamicColor;
+
+  /// No description provided for @dynamicColorSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'À partir d\'Android 12'**
+  String get dynamicColorSubtitle;
+
+  /// No description provided for @calendarCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =0{Aucun calendrier} =1{1 calendrier} other{{count} calendriers}}'**
+  String calendarCount(num count);
+
+  /// No description provided for @appVersion.
+  ///
+  /// In fr, this message translates to:
+  /// **'Version {version}'**
+  String appVersion(String version);
+
+  /// No description provided for @licenses.
+  ///
+  /// In fr, this message translates to:
+  /// **'Licences'**
+  String get licenses;
+
+  /// No description provided for @showPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Afficher le mot de passe'**
+  String get showPassword;
+
+  /// No description provided for @hidePassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Masquer le mot de passe'**
+  String get hidePassword;
+
+  /// No description provided for @updateSavedPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mettre à jour le mot de passe enregistré'**
+  String get updateSavedPassword;
+
+  /// No description provided for @updateSavedPasswordSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'S\'il a été changé ailleurs'**
+  String get updateSavedPasswordSubtitle;
+
+  /// No description provided for @updateSavedPasswordHelp.
+  ///
+  /// In fr, this message translates to:
+  /// **'Saisissez le mot de passe actuel de ce compte. Celui du serveur ne change pas.'**
+  String get updateSavedPasswordHelp;
+
+  /// No description provided for @changeMyPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Changer mon mot de passe'**
+  String get changeMyPassword;
+
+  /// No description provided for @changeMyPasswordSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sur le serveur, pour tous vos appareils'**
+  String get changeMyPasswordSubtitle;
+
+  /// No description provided for @changeMyPasswordHelp.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vos autres appareils demanderont le nouveau mot de passe.'**
+  String get changeMyPasswordHelp;
+
+  /// No description provided for @currentPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe actuel'**
+  String get currentPassword;
+
+  /// No description provided for @newPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nouveau mot de passe'**
+  String get newPassword;
+
+  /// No description provided for @repeatPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nouveau mot de passe, encore une fois'**
+  String get repeatPassword;
+
+  /// No description provided for @passwordTooShort.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} caractères au minimum'**
+  String passwordTooShort(int count);
+
+  /// No description provided for @passwordsDiffer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Les deux mots de passe sont différents'**
+  String get passwordsDiffer;
+
+  /// No description provided for @wrongCurrentPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le mot de passe actuel est incorrect'**
+  String get wrongCurrentPassword;
+
+  /// No description provided for @passwordChanged.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe changé'**
+  String get passwordChanged;
+
+  /// No description provided for @deleteServerCalendarConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimer « {name} » et tous ses événements du serveur ? Ils disparaîtront de tous vos appareils, sans retour possible.'**
+  String deleteServerCalendarConfirm(String name);
+
+  /// No description provided for @removeSourceKept.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rien ne sera supprimé du compte lui-même.'**
+  String get removeSourceKept;
+
+  /// No description provided for @removeSourceWaiting.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 modification pas encore envoyée sera perdue.} other{{count} modifications pas encore envoyées seront perdues.}}'**
+  String removeSourceWaiting(num count);
+
+  /// No description provided for @connecting.
+  ///
+  /// In fr, this message translates to:
+  /// **'Connexion et téléchargement des calendriers…'**
+  String get connecting;
+
+  /// No description provided for @alreadyConnected.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce compte est déjà connecté.'**
+  String get alreadyConnected;
+
+  /// No description provided for @alreadySubscribed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vous êtes déjà abonné à ce calendrier'**
+  String get alreadySubscribed;
+
+  /// No description provided for @insecureUrlWarning.
+  ///
+  /// In fr, this message translates to:
+  /// **'Avec « http:// », votre mot de passe peut être lu par d\'autres. Utilisez une adresse en « https:// ».'**
+  String get insecureUrlWarning;
+
+  /// No description provided for @conflictsTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Modifications à vérifier'**
+  String get conflictsTitle;
+
+  /// No description provided for @conflictsNone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rien à vérifier'**
+  String get conflictsNone;
+
+  /// No description provided for @conflictsHelp.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ces événements ont changé sur cet appareil et sur le serveur. Choisissez la version à garder.'**
+  String get conflictsHelp;
+
+  /// No description provided for @conflictBothChanged.
+  ///
+  /// In fr, this message translates to:
+  /// **'Modifié sur cet appareil et sur le serveur'**
+  String get conflictBothChanged;
+
+  /// No description provided for @conflictMineDeleted.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimé sur cet appareil, modifié sur le serveur'**
+  String get conflictMineDeleted;
+
+  /// No description provided for @conflictTheirsDeleted.
+  ///
+  /// In fr, this message translates to:
+  /// **'Modifié sur cet appareil, supprimé sur le serveur'**
+  String get conflictTheirsDeleted;
+
+  /// No description provided for @conflictKeepMine.
+  ///
+  /// In fr, this message translates to:
+  /// **'Garder ma version'**
+  String get conflictKeepMine;
+
+  /// No description provided for @conflictKeepTheirs.
+  ///
+  /// In fr, this message translates to:
+  /// **'Garder celle du serveur'**
+  String get conflictKeepTheirs;
+
+  /// No description provided for @conflictDeleteAnyway.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimer quand même'**
+  String get conflictDeleteAnyway;
+
+  /// No description provided for @conflictAcceptDeletion.
+  ///
+  /// In fr, this message translates to:
+  /// **'Accepter la suppression'**
+  String get conflictAcceptDeletion;
+
+  /// No description provided for @bannerConflicts.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 modification à vérifier} other{{count} modifications à vérifier}}'**
+  String bannerConflicts(num count);
+
+  /// No description provided for @bannerCheck.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vérifier'**
+  String get bannerCheck;
+
+  /// No description provided for @bannerPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'{account} : mot de passe refusé'**
+  String bannerPassword(String account);
+
+  /// No description provided for @bannerFix.
+  ///
+  /// In fr, this message translates to:
+  /// **'Corriger'**
+  String get bannerFix;
+
+  /// No description provided for @bannerWaiting.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 modification en attente d\'envoi} other{{count} modifications en attente d\'envoi}}'**
+  String bannerWaiting(num count);
+
+  /// No description provided for @bannerRetry.
+  ///
+  /// In fr, this message translates to:
+  /// **'Réessayer'**
+  String get bannerRetry;
+
+  /// No description provided for @welcomeTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Bienvenue dans TimeFix'**
+  String get welcomeTitle;
+
+  /// No description provided for @welcomeText.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retrouvez vos calendriers sur tous vos appareils grâce à votre propre serveur, ou gardez-les uniquement sur ce téléphone.'**
+  String get welcomeText;
+
+  /// No description provided for @welcomeConnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'Me connecter à mon serveur TimeFix'**
+  String get welcomeConnect;
+
+  /// No description provided for @welcomeWithoutAccount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Utiliser sans compte'**
+  String get welcomeWithoutAccount;
+
+  /// No description provided for @welcomeLater.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vous pourrez ajouter d\'autres comptes plus tard : Google, un autre serveur, un lien iCal.'**
+  String get welcomeLater;
+
+  /// No description provided for @errorDetails.
+  ///
+  /// In fr, this message translates to:
+  /// **'Détails'**
+  String get errorDetails;
+
+  /// No description provided for @errorOffline.
+  ///
+  /// In fr, this message translates to:
+  /// **'Connexion impossible. Vérifiez votre accès à Internet et l\'adresse du serveur.'**
+  String get errorOffline;
+
+  /// No description provided for @errorTimeout.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le serveur met trop de temps à répondre. Réessayez plus tard.'**
+  String get errorTimeout;
+
+  /// No description provided for @errorCertificate.
+  ///
+  /// In fr, this message translates to:
+  /// **'La connexion n\'est pas sûre : le certificat du serveur n\'est pas valide.'**
+  String get errorCertificate;
+
+  /// No description provided for @errorInsecure.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cette adresse n\'est pas protégée. Utilisez une adresse qui commence par https://.'**
+  String get errorInsecure;
+
+  /// No description provided for @errorForbidden.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le serveur refuse : vous n\'avez pas les droits nécessaires.'**
+  String get errorForbidden;
+
+  /// No description provided for @errorNotFound.
+  ///
+  /// In fr, this message translates to:
+  /// **'Introuvable sur le serveur. Il a peut-être été supprimé ou déplacé.'**
+  String get errorNotFound;
+
+  /// No description provided for @errorTooLarge.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cet événement est trop volumineux pour le serveur.'**
+  String get errorTooLarge;
+
+  /// No description provided for @errorTooManyRequests.
+  ///
+  /// In fr, this message translates to:
+  /// **'Trop de tentatives. Attendez quelques minutes avant de réessayer.'**
+  String get errorTooManyRequests;
+
+  /// No description provided for @errorStorageFull.
+  ///
+  /// In fr, this message translates to:
+  /// **'Il n\'y a plus de place sur le serveur.'**
+  String get errorStorageFull;
+
+  /// No description provided for @errorServer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le serveur a rencontré un problème. Réessayez plus tard.'**
+  String get errorServer;
+
+  /// No description provided for @errorRejected.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le serveur a refusé la demande.'**
+  String get errorRejected;
+
+  /// No description provided for @errorNotACalendar.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun calendrier trouvé à cette adresse.'**
+  String get errorNotACalendar;
+
+  /// No description provided for @errorReadOnly.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce calendrier est en lecture seule.'**
+  String get errorReadOnly;
+
+  /// No description provided for @errorGoogleUnavailable.
+  ///
+  /// In fr, this message translates to:
+  /// **'La connexion à Google n\'a pas fonctionné. Réessayez plus tard.'**
+  String get errorGoogleUnavailable;
+
+  /// No description provided for @errorCancelled.
+  ///
+  /// In fr, this message translates to:
+  /// **'Opération annulée'**
+  String get errorCancelled;
+
+  /// No description provided for @errorUnknown.
+  ///
+  /// In fr, this message translates to:
+  /// **'Une erreur est survenue. Réessayez.'**
+  String get errorUnknown;
+
+  /// No description provided for @errorSavedPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe refusé par le serveur. Mettez à jour le mot de passe enregistré.'**
+  String get errorSavedPassword;
+
+  /// No description provided for @colorRadicchio.
+  ///
+  /// In fr, this message translates to:
+  /// **'Radicchio'**
+  String get colorRadicchio;
+
+  /// No description provided for @colorCherryBlossom.
+  ///
+  /// In fr, this message translates to:
+  /// **'Fleur de cerisier'**
+  String get colorCherryBlossom;
+
+  /// No description provided for @colorPumpkin.
+  ///
+  /// In fr, this message translates to:
+  /// **'Citrouille'**
+  String get colorPumpkin;
+
+  /// No description provided for @colorMango.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mangue'**
+  String get colorMango;
+
+  /// No description provided for @colorCitron.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cédrat'**
+  String get colorCitron;
+
+  /// No description provided for @colorAvocado.
+  ///
+  /// In fr, this message translates to:
+  /// **'Avocat'**
+  String get colorAvocado;
+
+  /// No description provided for @colorPistachio.
+  ///
+  /// In fr, this message translates to:
+  /// **'Pistache'**
+  String get colorPistachio;
+
+  /// No description provided for @colorEucalyptus.
+  ///
+  /// In fr, this message translates to:
+  /// **'Eucalyptus'**
+  String get colorEucalyptus;
+
+  /// No description provided for @colorCobalt.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cobalt'**
+  String get colorCobalt;
+
+  /// No description provided for @colorWisteria.
+  ///
+  /// In fr, this message translates to:
+  /// **'Glycine'**
+  String get colorWisteria;
+
+  /// No description provided for @colorAmethyst.
+  ///
+  /// In fr, this message translates to:
+  /// **'Améthyste'**
+  String get colorAmethyst;
+
+  /// No description provided for @colorCocoa.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cacao'**
+  String get colorCocoa;
+
+  /// No description provided for @colorBirch.
+  ///
+  /// In fr, this message translates to:
+  /// **'Bouleau'**
+  String get colorBirch;
+
+  /// No description provided for @colorCustom.
+  ///
+  /// In fr, this message translates to:
+  /// **'Personnalisée'**
+  String get colorCustom;
 }
 
 class _AppLocalizationsDelegate

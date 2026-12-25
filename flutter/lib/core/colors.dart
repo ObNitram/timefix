@@ -12,7 +12,9 @@ class PaletteColor {
   final String? googleEventColorId;
 }
 
-/// Same 11 colors (and order) as the event color picker of Google Calendar.
+/// The 24 colors Google Calendar proposes for calendars and events. Its API
+/// gives an event `colorId` to the first eleven only. The app's default colors
+/// are taken here by position: do not reorder (see [pickerPalette]).
 const List<PaletteColor> calendarPalette = [
   PaletteColor('tomato', Color(0xFFD50000), googleEventColorId: '11'),
   PaletteColor('flamingo', Color(0xFFE67C73), googleEventColorId: '4'),
@@ -25,7 +27,38 @@ const List<PaletteColor> calendarPalette = [
   PaletteColor('lavender', Color(0xFF7986CB), googleEventColorId: '1'),
   PaletteColor('grape', Color(0xFF8E24AA), googleEventColorId: '3'),
   PaletteColor('graphite', Color(0xFF616161), googleEventColorId: '8'),
+  PaletteColor('radicchio', Color(0xFFAD1457)),
+  PaletteColor('cherryBlossom', Color(0xFFD81B60)),
+  PaletteColor('pumpkin', Color(0xFFEF6C00)),
+  PaletteColor('mango', Color(0xFFF09300)),
+  PaletteColor('citron', Color(0xFFE4C441)),
+  PaletteColor('avocado', Color(0xFFC0CA33)),
+  PaletteColor('pistachio', Color(0xFF7CB342)),
+  PaletteColor('eucalyptus', Color(0xFF009688)),
+  PaletteColor('cobalt', Color(0xFF4285F4)),
+  PaletteColor('wisteria', Color(0xFFB39DDB)),
+  PaletteColor('amethyst', Color(0xFF9E69AF)),
+  PaletteColor('cocoa', Color(0xFF795548)),
+  PaletteColor('birch', Color(0xFFA79B8E)),
 ];
+
+/// [calendarPalette] in the order it is shown: neighbours look alike.
+final List<PaletteColor> pickerPalette = [
+  for (final key in const [
+    'radicchio', 'cherryBlossom', 'tomato', 'flamingo', 'pumpkin', 'tangerine', 'mango', 'banana', //
+    'citron', 'avocado', 'pistachio', 'basil', 'eucalyptus', 'sage', 'peacock', 'cobalt', //
+    'blueberry', 'lavender', 'wisteria', 'amethyst', 'grape', 'cocoa', 'graphite', 'birch', //
+  ])
+    calendarPalette.firstWhere((p) => p.key == key),
+];
+
+/// The palette entry of [color], or null for a color chosen elsewhere.
+PaletteColor? paletteColorOf(Color color) {
+  for (final p in calendarPalette) {
+    if (p.color == color) return p;
+  }
+  return null;
+}
 
 const Color googleBlue = Color(0xFF1A73E8);
 
@@ -41,7 +74,7 @@ Color? colorForGoogleEventColorId(String? id) {
 String googleEventColorIdFor(Color color) {
   PaletteColor best = calendarPalette.first;
   double bestDist = double.infinity;
-  for (final p in calendarPalette) {
+  for (final p in calendarPalette.where((p) => p.googleEventColorId != null)) {
     final dr = p.color.r - color.r;
     final dg = p.color.g - color.g;
     final db = p.color.b - color.b;

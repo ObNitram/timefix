@@ -51,7 +51,7 @@ void main() {
     addTearDown(tester.view.reset);
     final repo = InMemoryCalendarRepository();
     await tester.pumpWidget(
-        await buildTestApp(repository: repo, google: google, now: DateTime(2026, 11, 9, 8)));
+        await buildTestApp(repository: repo, google: google, now: DateTime(2026, 11, 9, 8), prefs: {'onboardingDone': true}));
     await tester.pumpAndSettle();
     final container = ProviderScope.containerOf(tester.element(find.byType(HomeScreen)));
     await container.read(syncServiceProvider).addGoogleAccount();

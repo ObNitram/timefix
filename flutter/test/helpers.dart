@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timefix/app.dart';
 import 'package:timefix/core/colors.dart';
@@ -74,6 +75,7 @@ Future<Widget> buildTestApp({
   GoogleCalendarGateway? google,
   ReminderPlatform? reminders,
   Map<String, Object> prefs = const {},
+  List<Override> overrides = const [],
 }) async {
   tzdata.initializeTimeZones();
   SharedPreferences.setMockInitialValues(prefs);
@@ -87,6 +89,7 @@ Future<Widget> buildTestApp({
       if (caldav != null) calDavClientFactoryProvider.overrideWithValue(caldav.client),
       googleGatewayProvider.overrideWithValue(google ?? FakeGoogleGateway()),
       reminderPlatformProvider.overrideWithValue(reminders ?? FakeReminderPlatform()),
+      ...overrides,
     ],
     child: const TimefixApp(syncOnStart: false),
   );

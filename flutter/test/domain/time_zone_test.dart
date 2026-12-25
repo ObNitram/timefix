@@ -32,4 +32,19 @@ void main() {
       expect(clock.instant(clock.wall(instant)), instant.toLocal(), reason: '$zone');
     }
   });
+
+  test('a time that exists twice, when clocks are set back, is the first one', () {
+    for (final (zone, wall, instant) in [
+      ('Europe/Paris', DateTime.utc(2026, 10, 25, 2, 30), DateTime.utc(2026, 10, 25, 0, 30)),
+      ('America/New_York', DateTime.utc(2026, 11, 1, 1, 30), DateTime.utc(2026, 11, 1, 5, 30)),
+      ('Pacific/Auckland', DateTime.utc(2026, 4, 5, 2, 30), DateTime.utc(2026, 4, 4, 13, 30)),
+      // Half an hour only.
+      ('Australia/Lord_Howe', DateTime.utc(2026, 4, 5, 1, 45), DateTime.utc(2026, 4, 4, 14, 45)),
+      // Around the change, and the day it does not exist.
+      ('Europe/Paris', DateTime.utc(2026, 10, 25, 3), DateTime.utc(2026, 10, 25, 2)),
+      ('Europe/Paris', DateTime.utc(2026, 10, 25, 1, 59), DateTime.utc(2026, 10, 24, 23, 59)),
+    ]) {
+      expect(WallClock(zone).instant(wall).toUtc(), instant, reason: '$zone $wall');
+    }
+  });
 }

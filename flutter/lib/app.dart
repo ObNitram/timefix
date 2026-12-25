@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'data/platform/device_time_zone.dart';
+import 'core/time_zone.dart';
 import 'data/platform/launch_intents.dart';
 import 'data/reminders/refresh_handshake.dart';
 import 'data/reminders/reminder_platform.dart';
@@ -357,7 +357,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   /// permissions, and remote calendars their events.
   Future<void> _onResumed() async {
     ref.invalidate(reminderPermissionsProvider);
-    final moved = await syncDeviceTimeZone();
+    final moved = await refreshDeviceTimeZone();
     if (!mounted) return;
     if (moved) ref.read(dataRevisionProvider.notifier).bump();
     await _showRingingAlarms();

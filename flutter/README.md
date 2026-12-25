@@ -42,7 +42,7 @@ lib/
 │   ├── caldav/      client CalDAV et écriture des événements (ETags, RECURRENCE-ID)
 │   ├── sync/        import / synchronisation des sources
 │   ├── reminders/   programmation des rappels, actualisation en arrière-plan
-│   ├── platform/    événements proposés par d'autres apps, fuseau du téléphone
+│   ├── platform/    événements proposés par d'autres apps
 │   └── event_service.dart   création / modification / suppression (appareil, Google ou CalDAV)
 ├── state/           providers Riverpod (données, paramètres, navigation, synchro)
 ├── ui/

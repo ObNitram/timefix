@@ -8,8 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:workmanager/workmanager.dart';
 
+import '../core/time_zone.dart';
 import '../data/db/sqlite_calendar_repository.dart';
-import '../data/platform/device_time_zone.dart';
 import '../data/reminders/background_refresh.dart';
 import '../data/reminders/notifications_reminder_platform.dart';
 import '../data/reminders/refresh_handshake.dart';
@@ -44,7 +44,7 @@ Future<void> _run({required bool sync}) async {
   final presence = RefreshHandshake.listen(RefreshHandshake.job, (_) => done.future);
   try {
     tzdata.initializeTimeZones();
-    await syncDeviceTimeZone();
+    await refreshDeviceTimeZone();
     final repository = await SqliteCalendarRepository.open(shared: false);
     final container = ProviderContainer(overrides: [
       sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),

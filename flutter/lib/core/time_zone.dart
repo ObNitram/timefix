@@ -72,8 +72,13 @@ class WallClock {
     if (location == null) {
       return DateTime(wall.year, wall.month, wall.day, wall.hour, wall.minute, wall.second);
     }
-    return _local(tz.TZDateTime(
-        location, wall.year, wall.month, wall.day, wall.hour, wall.minute, wall.second));
+    final d = tz.TZDateTime(
+        location, wall.year, wall.month, wall.day, wall.hour, wall.minute, wall.second);
+    // When clocks are set back, a time exists twice: the first one, as for the
+    // zone of the device and in iCalendar.
+    final before = tz.TZDateTime.from(d.subtract(const Duration(hours: 3)), location).timeZoneOffset;
+    final first = wall.subtract(before);
+    return _local(this.wall(first) == wall ? first : d);
   }
 
   /// A plain [DateTime]: [tz.TZDateTime.toLocal] would give another type,

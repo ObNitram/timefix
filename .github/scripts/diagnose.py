@@ -88,7 +88,7 @@ for i in range(ROUNDS):
                     problem = 'STUCK'
         else:
             shell(f'am start -n {APP}/.MainActivity')
-            while not shown('Open menu'):
+            while shown('Open menu') is None:  # an element without children is false
                 time.sleep(1)
                 if time.time() - start > 30:
                     problem = 'BLANK'

@@ -169,6 +169,15 @@ void main() {
     });
   }
 
+  testWidgets('an iPhone, which cannot go back by itself, shows the app at once', (tester) async {
+    final platform = FakeReminderPlatform()
+      ..displayed = {61}
+      ..launchResponse = ReminderResponse(alert(61, 'Médicament'), ReminderAction.open);
+    await start(tester, platform);
+    await tapAndPump(tester, 'Arrêter');
+    expect(find.byType(HomeScreen).hitTestable(), findsOneWidget);
+  });
+
   testWidgets('two alarms at the same time both get a screen', (tester) async {
     final platform = FakeReminderPlatform();
     final repo = await seededRepository(today: now);

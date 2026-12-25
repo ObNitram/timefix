@@ -169,7 +169,7 @@ void main() {
     expect(field('Autre titre'), findsOneWidget);
   });
 
-  testWidgets('leaving while the change is being saved promises nothing', (tester) async {
+  testWidgets('a save that fails after a press on back loses no text', (tester) async {
     await start(tester);
     openEventEditor(appContext, occurrence: await stored());
     await tester.pumpAndSettle();
@@ -180,14 +180,17 @@ void main() {
     await tester.tap(save());
     await tester.pump();
     await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    // Less than the time after which the change waits on the phone.
+    await tester.pump(const Duration(seconds: 1));
     // It is too late to discard the change: no such question.
     expect(find.text('Abandonner les modifications ?'), findsNothing);
-    expect(find.byTooltip('Fermer'), findsNothing);
-    // The user still learns that it was refused.
     answer.complete(http.Response('entity too large', 413));
     await withServer(tester, () async {});
     expect(find.text('Cet événement est trop volumineux pour le serveur.'), findsOneWidget);
+    expect(field('Autre titre'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Abandonner les modifications ?'), findsOneWidget);
   });
 
   testWidgets('details: the wait for the server is shown while deleting', (tester) async {

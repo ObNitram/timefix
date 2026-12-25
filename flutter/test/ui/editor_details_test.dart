@@ -9,15 +9,28 @@ import 'package:timefix/data/event_service.dart';
 import 'package:timefix/domain/models.dart';
 import 'package:timefix/state/providers.dart';
 import 'package:timefix/ui/event/event_details_screen.dart';
+import 'package:timefix/ui/event/event_editor_screen.dart';
+import 'package:timefix/ui/home/home_screen.dart';
+import 'package:timefix/ui/navigation.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'harness.dart';
 
-/// Deletes when [answer] is completed.
+/// Answers when [answer] and [scopes] are completed.
 class _SlowService implements EventService {
   final answer = Completer<SaveOutcome>();
+  final scopes = Completer<List<RecurrenceScope>>();
   var deletions = 0;
+
+  @override
+  String newEventId() => 'new';
+
+  @override
+  Future<SaveOutcome> create(CalendarEvent event) => answer.future;
+
+  @override
+  Future<List<RecurrenceScope>> scopesFor(EventOccurrence original, CalendarEvent edited) => scopes.future;
 
   @override
   Future<SaveOutcome> delete(EventOccurrence occurrence, {RecurrenceScope? scope}) {
@@ -105,6 +118,73 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(EventDetailsScreen), findsNothing);
     expect(service.deletions, 1);
+  });
+
+  // The answer arrives while the screen is leaving, or after.
+  for (final delay in [50, 300, 600]) {
+    testWidgets('back while deleting closes only the details ($delay ms)', (tester) async {
+      final service = _SlowService();
+      final repo = await phoneRepository([event()]);
+      await pumpApp(tester, repository: repo, overrides: [eventServiceProvider.overrideWithValue(service)]);
+      await openScreen(tester, EventDetailsScreen(occurrence: await occurrenceOf(repo, 'e')));
+      await tap(tester, find.byTooltip('Supprimer'));
+      await tester.tap(find.widgetWithText(TextButton, 'Supprimer'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(Duration(milliseconds: delay));
+      service.answer.complete(SaveOutcome.saved);
+      await tester.pumpAndSettle();
+      expect(find.byType(EventDetailsScreen), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+    });
+  }
+
+  testWidgets('an alarm that rings stays above an editor that closes', (tester) async {
+    final service = _SlowService();
+    await pumpApp(tester, repository: await phoneRepository(), overrides: [eventServiceProvider.overrideWithValue(service)]);
+    openEventEditor(appContext, start: testNow);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Dentiste');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer'));
+    await tester.pump(const Duration(seconds: 1));
+    // Too late to leave.
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(EventEditorScreen), findsOneWidget);
+    Navigator.of(appContext).push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Alarme'))));
+    await tester.pump(const Duration(seconds: 1));
+    service.answer.complete(SaveOutcome.saved);
+    await tester.pumpAndSettle();
+    expect(find.text('Alarme'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(EventEditorScreen), findsNothing);
+    expect(find.byType(HomeScreen), findsOneWidget);
+  });
+
+  testWidgets('nothing can be typed that would not be saved', (tester) async {
+    final service = _SlowService();
+    final repo = await phoneRepository([event(rrule: 'FREQ=WEEKLY')]);
+    await pumpApp(tester, repository: repo, overrides: [eventServiceProvider.overrideWithValue(service)]);
+    openEventEditor(appContext, occurrence: await occurrenceOf(repo, 'e'));
+    await tester.pumpAndSettle();
+    final title = find.byType(TextField).first;
+    await tester.tap(title);
+    await tester.enterText(title, 'Autre titre');
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.tap(find.widgetWithText(FilledButton, 'Enregistrer'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(title.hitTestable(), findsNothing);
+    // The user can still change their mind.
+    service.scopes.complete(RecurrenceScope.values);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+    await tester.pumpAndSettle();
+    expect(title.hitTestable(), findsOneWidget);
   });
 
   testWidgets('the details follow the changes made by a synchronisation', (tester) async {

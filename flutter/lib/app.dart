@@ -300,7 +300,8 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
       _ringLaunchedByAlert = false;
       _ringOpenedEvent = false;
       await platform.leaveRing(background: background);
-      if (background) {
+      // An iPhone app cannot send itself to the background: it is shown again.
+      if (background && await platform.isDeviceLocked()) {
         _coverTimeout = Timer(const Duration(seconds: 2), _uncoverIfUnlocked);
       } else {
         await _uncoverIfUnlocked();

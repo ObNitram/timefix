@@ -41,13 +41,7 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
     if (occurrence != null || _changing || !mounted) return;
     final l10n = context.l10n;
     showSnack(context, event == null ? l10n.eventDeletedElsewhere : l10n.eventMovedElsewhere);
-    // A dialog may be open above this screen.
-    final route = ModalRoute.of(context);
-    if (route == null || route.isCurrent) {
-      Navigator.of(context).pop();
-    } else {
-      Navigator.of(context).removeRoute(route);
-    }
+    closeScreen(context);
   }
 
   /// Runs a change made by the user. [change] returns true to close the
@@ -63,7 +57,7 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
     if (!mounted) return;
     setState(() {});
     if (close) {
-      Navigator.of(context).pop();
+      closeScreen(context);
     } else {
       final reloaded = await reloadOccurrence(ref.read(repositoryProvider), widget.occurrence);
       if (mounted) _onReloaded(reloaded);

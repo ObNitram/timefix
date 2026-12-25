@@ -2,6 +2,8 @@ import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sig
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
 
+import 'time_limited_client.dart';
+
 /// Client ids are injected at build time:
 /// `flutter run --dart-define=GOOGLE_SERVER_CLIENT_ID=... --dart-define=GOOGLE_IOS_CLIENT_ID=...`
 const _serverClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
@@ -82,7 +84,7 @@ class GoogleCalendarService implements GoogleCalendarGateway {
     final account = await GoogleSignIn.instance.authenticate(scopeHint: scopes);
     _account = account;
     final authz = await account.authorizationClient.authorizeScopes(scopes);
-    _api = gcal.CalendarApi(authz.authClient(scopes: scopes));
+    _api = gcal.CalendarApi(TimeLimitedClient(authz.authClient(scopes: scopes)));
     return account.email;
   }
 
@@ -116,7 +118,7 @@ class GoogleCalendarService implements GoogleCalendarGateway {
       if (!interactive) throw GoogleAuthRequiredException();
       authz = await account.authorizationClient.authorizeScopes(scopes);
     }
-    return _api = gcal.CalendarApi(authz.authClient(scopes: scopes));
+    return _api = gcal.CalendarApi(TimeLimitedClient(authz.authClient(scopes: scopes)));
   }
 
   /// Runs [call]; on an expired token, drops the cached client and retries once.

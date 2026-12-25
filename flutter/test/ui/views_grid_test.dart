@@ -7,6 +7,7 @@ import 'package:timefix/data/caldav/caldav_client.dart';
 import 'package:timefix/data/calendar_repository.dart';
 import 'package:timefix/data/event_service.dart';
 import 'package:timefix/domain/models.dart';
+import 'package:timefix/domain/reminders.dart';
 import 'package:timefix/state/providers.dart';
 import 'package:timefix/state/settings.dart';
 import 'package:timefix/ui/event/event_details_screen.dart';
@@ -242,6 +243,52 @@ void main() {
       expect(find.textContaining('Déplacé'), findsOneWidget);
       expect(find.text('Annuler'), findsNothing);
     });
+
+    for (final series in [true, false]) {
+      testWidgets('of a Google ${series ? 'series' : 'event'} keeps its alarms, which are only on this phone', (tester) async {
+        final google = FakeGoogleGateway()
+          ..calendars.add(gcal.CalendarListEntry(id: 'me@example.com', summary: 'Perso', accessRole: 'owner'));
+        google.events['me@example.com'] = [
+          gcal.Event(
+              id: 'S',
+              summary: 'Équipe',
+              start: gcal.EventDateTime(dateTime: at(series ? 3 : 10, 14).toUtc(), timeZone: 'UTC'),
+              end: gcal.EventDateTime(dateTime: at(series ? 3 : 10, 15).toUtc(), timeZone: 'UTC'),
+              recurrence: series ? ['RRULE:FREQ=WEEKLY'] : null),
+        ];
+        final container = await openApp(tester, view: CalendarViewMode.week, repository: repo, google: google);
+        await container.read(syncServiceProvider).addGoogleAccount();
+        container.read(dataRevisionProvider.notifier).bump();
+        await tester.pumpAndSettle();
+        Future<List<CalendarEvent>> stored() async => [
+              for (final e in await repo.eventsForRange(
+                  DateRange(at(1, 0), at(28, 0)), {for (final c in await repo.getCalendars()) c.id}))
+                if (e.title == 'Équipe') e,
+            ];
+        const alarms = [Reminder(30, ReminderType.alarm)];
+        await container.read(eventServiceProvider).setDeviceReminders((await stored()).first, alarms, wholeSeries: true);
+        Future<void> expectAlarms(DateTime moved) async {
+          final events = await stored();
+          expect(events.map((e) => e.start), contains(moved));
+          final local = await repo.localReminders();
+          for (final e in events) {
+            expect(effectiveReminders(e, local), alarms, reason: '${e.start}');
+          }
+        }
+
+        await moveEvent(tester, at(10, 14, 30), at(10, 17, 30));
+        if (series) {
+          await tester.tap(find.text('Tous les événements'));
+          await tester.tap(find.widgetWithText(TextButton, 'OK'));
+          await tester.pumpAndSettle();
+        }
+        await expectAlarms(at(10, 17));
+        if (series) return;
+        await tester.tap(find.text('Annuler'));
+        await tester.pumpAndSettle();
+        await expectAlarms(at(10, 14));
+      });
+    }
 
     testWidgets('a second finger does not zoom under it', (tester) async {
       await openApp(tester, view: CalendarViewMode.week, repository: repo);

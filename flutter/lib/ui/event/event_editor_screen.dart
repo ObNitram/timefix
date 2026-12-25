@@ -348,6 +348,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     final service = ref.read(eventServiceProvider);
     final repository = ref.read(repositoryProvider);
     final occurrence = _occurrence;
+    FocusManager.instance.primaryFocus?.unfocus();
     final draft = _current;
     final edited = draft.toEvent(calendarId: calendarId, newId: _newEventId, occurrence: occurrence, seriesRule: _initial.rrule);
     RecurrenceScope? scope;
@@ -406,7 +407,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     // Saving stays disabled until the editor is closed.
     if (outcome == SaveOutcome.savedOffline) showSnack(context, l10n.savedOffline);
     await ensureReminderPermissions(context, edited.reminders);
-    if (mounted) Navigator.of(context).pop(true);
+    if (mounted) closeScreen(context, true);
   }
 
   /// The event was changed (or deleted) elsewhere: shows its new version and
@@ -418,7 +419,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       final gone = event == null ? context.l10n.eventDeletedElsewhere : context.l10n.eventMovedElsewhere;
       if (mine == _initial) {
         showSnack(context, gone);
-        Navigator.of(context).pop(true);
+        closeScreen(context, true);
         return;
       }
       setState(() {
@@ -454,7 +455,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     final l10n = context.l10n;
     final discard = await confirmDialog(context,
         title: l10n.discardChangesTitle, confirmLabel: l10n.discard);
-    if (discard && mounted) Navigator.of(context).pop();
+    if (discard && mounted) closeScreen(context);
   }
 
   @override
@@ -471,6 +472,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     final times = _draft.times;
     final dirty = _builtDirty = _dirty;
     final error = times.endsBeforeStart;
+    final busy = _saving || _asking;
 
     // Members of a series stay in its calendar.
     final calendarChoices = _isGoogleInstance || _isModifiedOccurrence
@@ -478,10 +480,11 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
         : writable;
 
     return PopScope(
-      // A save cannot be taken back: it ends without the editor.
-      canPop: !dirty || _saving,
+      // A save cannot be taken back, and it may fail: the editor, which has the
+      // only copy of the text, waits for the answer.
+      canPop: !dirty && !busy,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _confirmDiscard();
+        if (!didPop && !busy) _confirmDiscard();
       },
       child: Scaffold(
         appBar: AppBar(
@@ -494,8 +497,8 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: FilledButton(
-                onPressed: calendar == null || _saving || _asking || error ? null : () => _save(calendar.id),
-                child: _saving || _asking
+                onPressed: calendar == null || busy || error ? null : () => _save(calendar.id),
+                child: busy
                     ? const SizedBox(
                         width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : Text(l10n.save),
@@ -507,151 +510,155 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
             ? loading
                 ? const Center(child: CircularProgressIndicator())
                 : const _NoWritableCalendar()
-            : ListView(
-                padding: const EdgeInsets.only(bottom: 32),
-                children: [
-                  if (_gone case final text?)
-                    _Notice(text, advice: l10n.editorSaveAsNew)
-                  else if (_setAside case (:final draft, :final base))
-                    _Notice(l10n.editorConflict, onRestore: draft == base ? null : _restoreMyChanges),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(64, 8, 16, 8),
-                    child: TextField(
-                      controller: _title,
-                      autofocus: _isNew,
-                      textCapitalization: TextCapitalization.sentences,
-                      style: const TextStyle(fontSize: 24),
-                      decoration: InputDecoration(
-                        hintText: l10n.addTitle,
-                        border: InputBorder.none,
-                      ),
-                    ),
-                  ),
-                  const Divider(),
-                  _EditorRow(
-                    icon: Icons.schedule,
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(l10n.allDay, style: const TextStyle(fontSize: 16))),
-                        Switch(value: times.allDay, onChanged: _toggleAllDay),
-                      ],
-                    ),
-                  ),
-                  _DateTimeRow(
-                    date: formatShortDate(context, times.start),
-                    time: times.allDay ? null : formatTime(context, times.start),
-                    onDate: () => _pickDate(isStart: true),
-                    onTime: () => _pickTime(isStart: true),
-                  ),
-                  _DateTimeRow(
-                    date: formatShortDate(context, times.end),
-                    time: times.allDay ? null : formatTime(context, times.end),
-                    error: error,
-                    onDate: () => _pickDate(isStart: false),
-                    onTime: () => _pickTime(isStart: false),
-                  ),
-                  if (error)
+            : AbsorbPointer(
+                // What is typed after "Save" would not be saved.
+                absorbing: busy,
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 32),
+                  children: [
+                    if (_gone case final text?)
+                      _Notice(text, advice: l10n.editorSaveAsNew)
+                    else if (_setAside case (:final draft, :final base))
+                      _Notice(l10n.editorConflict, onRestore: draft == base ? null : _restoreMyChanges),
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(64, 0, 16, 8),
-                      child: Text(l10n.endBeforeStart, style: TextStyle(color: scheme.error)),
-                    ),
-                  if (!times.allDay)
-                    _EditorRow(
-                      icon: Icons.public,
-                      onTap: _pickTimeZone,
-                      child: Text(
-                        times.zone == null ? deviceZoneLabel(context) : zoneCity(times.zoneName!),
-                        style: const TextStyle(fontSize: 16),
+                      padding: const EdgeInsets.fromLTRB(64, 8, 16, 8),
+                      child: TextField(
+                        controller: _title,
+                        autofocus: _isNew,
+                        textCapitalization: TextCapitalization.sentences,
+                        style: const TextStyle(fontSize: 24),
+                        decoration: InputDecoration(
+                          hintText: l10n.addTitle,
+                          border: InputBorder.none,
+                        ),
                       ),
                     ),
-                  _EditorRow(
-                    icon: Icons.repeat,
-                    onTap: _isModifiedOccurrence || _seriesUnknown ? null : _pickRecurrence,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(_recurrenceText(context), style: const TextStyle(fontSize: 16)),
-                        if (_isModifiedOccurrence)
-                          Text(l10n.seriesInstanceNote,
-                              style: TextStyle(fontSize: 12, color: scheme.mutedText)),
-                      ],
+                    const Divider(),
+                    _EditorRow(
+                      icon: Icons.schedule,
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(l10n.allDay, style: const TextStyle(fontSize: 16))),
+                          Switch(value: times.allDay, onChanged: _toggleAllDay),
+                        ],
+                      ),
                     ),
-                  ),
-                  const Divider(),
-                  ReminderListEditor(
-                    reminders: _draft.reminders,
-                    allDay: times.allDay,
-                    onChanged: (list) {
-                      _remindersTouched = true;
-                      _update(_draft.copyWith(reminders: list));
-                    },
-                  ),
-                  const Divider(),
-                  _EditorRow(
-                    icon: Icons.calendar_today_outlined,
-                    onTap: calendarChoices.length > 1
-                        ? () => _pickCalendar(calendarChoices, calendar.id)
-                        : null,
-                    child: Row(
-                      children: [
-                        CircleAvatar(radius: 6, backgroundColor: calendar.color),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(calendar.name, style: const TextStyle(fontSize: 16)),
-                              if (sources[calendar.sourceId] case final source?)
-                                Text(accountLabel(context, source),
-                                    style: TextStyle(fontSize: 12, color: scheme.mutedText)),
-                            ],
-                          ),
+                    _DateTimeRow(
+                      date: formatShortDate(context, times.start),
+                      time: times.allDay ? null : formatTime(context, times.start),
+                      onDate: () => _pickDate(isStart: true),
+                      onTime: () => _pickTime(isStart: true),
+                    ),
+                    _DateTimeRow(
+                      date: formatShortDate(context, times.end),
+                      time: times.allDay ? null : formatTime(context, times.end),
+                      error: error,
+                      onDate: () => _pickDate(isStart: false),
+                      onTime: () => _pickTime(isStart: false),
+                    ),
+                    if (error)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(64, 0, 16, 8),
+                        child: Text(l10n.endBeforeStart, style: TextStyle(color: scheme.error)),
+                      ),
+                    if (!times.allDay)
+                      _EditorRow(
+                        icon: Icons.public,
+                        onTap: _pickTimeZone,
+                        child: Text(
+                          times.zone == null ? deviceZoneLabel(context) : zoneCity(times.zoneName!),
+                          style: const TextStyle(fontSize: 16),
                         ),
-                      ],
+                      ),
+                    _EditorRow(
+                      icon: Icons.repeat,
+                      onTap: _isModifiedOccurrence || _seriesUnknown ? null : _pickRecurrence,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_recurrenceText(context), style: const TextStyle(fontSize: 16)),
+                          if (_isModifiedOccurrence)
+                            Text(l10n.seriesInstanceNote,
+                                style: TextStyle(fontSize: 12, color: scheme.mutedText)),
+                        ],
+                      ),
                     ),
-                  ),
-                  _EditorRow(
-                    icon: Icons.palette_outlined,
-                    onTap: () => _pickColor(calendar.color),
-                    child: Row(
-                      children: [
-                        CircleAvatar(radius: 6, backgroundColor: _draft.color ?? calendar.color),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            switch (_draft.color) {
-                              null => l10n.defaultColor,
-                              final color => colorLabel(context, color),
-                            },
-                            style: const TextStyle(fontSize: 16),
+                    const Divider(),
+                    ReminderListEditor(
+                      reminders: _draft.reminders,
+                      allDay: times.allDay,
+                      onChanged: (list) {
+                        _remindersTouched = true;
+                        _update(_draft.copyWith(reminders: list));
+                      },
+                    ),
+                    const Divider(),
+                    _EditorRow(
+                      icon: Icons.calendar_today_outlined,
+                      onTap: calendarChoices.length > 1
+                          ? () => _pickCalendar(calendarChoices, calendar.id)
+                          : null,
+                      child: Row(
+                        children: [
+                          CircleAvatar(radius: 6, backgroundColor: calendar.color),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(calendar.name, style: const TextStyle(fontSize: 16)),
+                                if (sources[calendar.sourceId] case final source?)
+                                  Text(accountLabel(context, source),
+                                      style: TextStyle(fontSize: 12, color: scheme.mutedText)),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const Divider(),
-                  _EditorRow(
-                    icon: Icons.place_outlined,
-                    child: TextField(
-                      controller: _location,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                          hintText: l10n.addLocation, border: InputBorder.none),
+                    _EditorRow(
+                      icon: Icons.palette_outlined,
+                      onTap: () => _pickColor(calendar.color),
+                      child: Row(
+                        children: [
+                          CircleAvatar(radius: 6, backgroundColor: _draft.color ?? calendar.color),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              switch (_draft.color) {
+                                null => l10n.defaultColor,
+                                final color => colorLabel(context, color),
+                              },
+                              style: const TextStyle(fontSize: 16),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const Divider(),
-                  _EditorRow(
-                    icon: Icons.notes,
-                    child: TextField(
-                      controller: _description,
-                      minLines: 1,
-                      maxLines: 8,
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                          hintText: l10n.addDescription, border: InputBorder.none),
+                    const Divider(),
+                    _EditorRow(
+                      icon: Icons.place_outlined,
+                      child: TextField(
+                        controller: _location,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                            hintText: l10n.addLocation, border: InputBorder.none),
+                      ),
                     ),
-                  ),
-                ],
+                    const Divider(),
+                    _EditorRow(
+                      icon: Icons.notes,
+                      child: TextField(
+                        controller: _description,
+                        minLines: 1,
+                        maxLines: 8,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                            hintText: l10n.addDescription, border: InputBorder.none),
+                      ),
+                    ),
+                  ],
+                ),
               ),
       ),
     );

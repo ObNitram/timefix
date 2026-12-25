@@ -9,6 +9,15 @@ import '../format.dart';
 import '../theme.dart';
 import 'event_look.dart';
 
+/// Closes the screen of [context], and only this one: another screen may be
+/// above it (an alarm that rings), or the user may have just left it.
+void closeScreen<T>(BuildContext context, [T? result]) {
+  final route = ModalRoute.of(context);
+  if (route == null || !route.isActive) return;
+  final navigator = Navigator.of(context);
+  route.isCurrent ? navigator.pop(result) : navigator.removeRoute(route, result);
+}
+
 /// "Mar", "Tue": without the period of the French abbreviations.
 String shortWeekday(BuildContext context, DateTime day) =>
     capitalize(DateFormat.E(context.localeName).format(day).replaceAll('.', ''));

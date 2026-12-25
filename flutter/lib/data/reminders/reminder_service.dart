@@ -437,7 +437,9 @@ class ReminderService {
   }
 
   /// Whether an event still starts when the one of [alert] did. It can have
-  /// another id by now: one occurrence edited alone, another calendar…
+  /// another id and title by now: one occurrence edited alone, another
+  /// calendar… Any event at that time will do: an alarm too many is better than
+  /// one missing.
   Future<bool> _stillStarts(ReminderAlert alert) async {
     final calendars = {for (final c in await repository.getCalendars()) c.id: c};
     final range = DateRange(alert.start, alert.start.add(const Duration(minutes: 1)));

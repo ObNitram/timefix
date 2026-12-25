@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/date_utils.dart';
 import '../../../data/event_service.dart';
 import '../../../domain/models.dart';
+import '../../../domain/reminders.dart';
 import '../../../state/clock.dart';
 import '../../../state/providers.dart';
 import '../../../state/settings.dart';
@@ -356,7 +357,8 @@ class _WeekViewState extends ConsumerState<WeekView>
         '${formatShortDate(context, block.start)}, ${formatOccurrenceTime(context, moved)}');
     blocks.show(block);
 
-    final edited = event.copyWith(start: block.start, end: block.end);
+    final edited = event.copyWith(
+        start: block.start, end: block.end, reminders: await _reminders(container, event));
     var scope = RecurrenceScope.all;
     if (event.isPartOfSeries) {
       final options = await service.scopesFor(occurrence, edited);
@@ -407,16 +409,25 @@ class _WeekViewState extends ConsumerState<WeekView>
           if (screen.mounted) showSnack(screen, screen.l10n.eventDeletedElsewhere);
           return;
         }
+        final reminders = await _reminders(container, stored);
         try {
           await container.read(eventServiceProvider).update(
                 original: EventOccurrence(
                     event: stored, start: stored.start, end: stored.end, color: before.color),
-                edited: stored.copyWith(start: before.start, end: before.end),
+                edited:
+                    stored.copyWith(start: before.start, end: before.end, reminders: reminders),
               );
         } finally {
           container.read(dataRevisionProvider.notifier).bump();
         }
       });
+
+  /// The reminders of a stored [event] with those that are only on this device:
+  /// saving the event without them would delete them.
+  static Future<List<Reminder>> _reminders(ProviderContainer container, CalendarEvent event) async {
+    final keys = deviceReminderKeys(event).toSet();
+    return effectiveReminders(event, await container.read(repositoryProvider).localReminders(keys));
+  }
 
   static Future<void> _settled(Future<void> future) => future.then((_) {}, onError: (_) {});
 

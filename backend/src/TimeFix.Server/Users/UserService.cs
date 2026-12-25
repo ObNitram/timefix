@@ -111,9 +111,11 @@ public partial class UserService(
                 await transaction.CommitAsync();
                 return DeleteUserResult.Deleted;
             }
-            catch (Exception e) when (attempt < 5 && DatabaseSetup.IsSerializationFailure(e))
+            catch (Exception e) when (attempt < 8 && DatabaseSetup.IsSerializationFailure(e))
             {
-                // Next attempt.
+                // It fails again as long as the other one is being saved: from
+                // about 30 ms to 2 s.
+                await Task.Delay(Random.Shared.Next(10, 20) << attempt);
             }
         }
     }

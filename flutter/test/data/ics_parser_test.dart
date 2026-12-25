@@ -2,9 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:timefix/core/date_utils.dart';
 import 'package:timefix/data/ical/ical_service.dart';
 import 'package:timefix/data/ical/ics_parser.dart';
+import 'package:timefix/domain/models.dart';
 import 'package:timefix/domain/recurrence.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
+
+import 'ics_fixtures.dart';
 
 const sample = 'BEGIN:VCALENDAR\r\n'
     'VERSION:2.0\r\n'
@@ -138,4 +141,157 @@ void main() {
         .single;
     expect(summer.$1.toUtc(), DateTime.utc(2026, 7, 6, 9));
   });
+
+  List<CalendarEvent> events(String body, {Set<String> selfAddresses = const {}}) => IcalService.toEvents(
+      IcsParser(defaultLocation: tz.getLocation('Europe/Paris'))
+          .parse('BEGIN:VCALENDAR\nVERSION:2.0\n${body.trim()}\nEND:VCALENDAR\n'),
+      'c',
+      selfAddresses: selfAddresses);
+
+  group('added dates (RDATE)', () {
+    test('lists, zones and periods', () {
+      final e = events('''
+BEGIN:VEVENT
+UID:garde
+DTSTART;TZID=Europe/Paris:20261102T090000
+DTEND;TZID=Europe/Paris:20261102T100000
+RDATE;TZID=Europe/Paris:20261104T090000,20261112T140000
+RDATE;TZID=Asia/Tokyo:20261113T090000
+RDATE:20261114T080000Z
+RDATE;VALUE=PERIOD:20261115T080000Z/PT3H,20261116T080000Z/20261116T100000Z
+RDATE;VALUE=DATE:20261117
+RDATE:nonsense
+END:VEVENT''').single;
+      expect(e.isRecurring, isTrue);
+      expect(e.rrule, isNull);
+      expect(e.rdates.map((d) => d.toUtc()), [
+        DateTime.utc(2026, 11, 4, 8),
+        DateTime.utc(2026, 11, 12, 13),
+        DateTime.utc(2026, 11, 13),
+        for (final day in [14, 15, 16, 17]) DateTime.utc(2026, 11, day, 8),
+      ]);
+    });
+
+    test('days', () {
+      final e = events('''
+BEGIN:VEVENT
+UID:marche
+DTSTART;VALUE=DATE:20261102
+RDATE;VALUE=DATE:20261104,20261112
+RDATE:20261120T100000
+END:VEVENT''').single;
+      expect(e.rdates, [DateTime(2026, 11, 4), DateTime(2026, 11, 12), DateTime(2026, 11, 20)]);
+    });
+  });
+
+  group('modified occurrences', () {
+    test('RECURRENCE-ID keeps the type of the start of the series', () {
+      final list = events('''
+BEGIN:VEVENT
+UID:s
+RECURRENCE-ID;TZID=Europe/Paris:20261109T090000
+DTSTART;VALUE=DATE:20261109
+SUMMARY:Séminaire
+END:VEVENT
+BEGIN:VEVENT
+UID:s
+DTSTART;TZID=Europe/Paris:20261102T090000
+RRULE:FREQ=WEEKLY
+SUMMARY:Point
+END:VEVENT''');
+      final o = list.singleWhere((e) => e.recurrenceId != null);
+      expect((o.allDay, o.recurrenceIdIsDate, o.recurrenceIdAllDay), (true, false, false));
+      expect(o.recurrenceId!.toUtc(), DateTime.utc(2026, 11, 9, 8));
+      expect(list.singleWhere((e) => e.recurrenceId == null).exdates, [o.recurrenceId]);
+    });
+
+    test('without its series', () {
+      final o = events('''
+BEGIN:VEVENT
+UID:s
+RECURRENCE-ID;VALUE=DATE:20261109
+DTSTART;TZID=Europe/Paris:20261109T090000
+END:VEVENT''').single;
+      expect((o.recurrenceId, o.recurrenceIdIsDate, o.allDay), (DateTime(2026, 11, 9), true, false));
+    });
+
+    test('cancelled without a start', () {
+      final e = events('''
+BEGIN:VEVENT
+UID:s
+DTSTART:20261102T090000Z
+RRULE:FREQ=WEEKLY
+END:VEVENT
+BEGIN:VEVENT
+UID:s
+RECURRENCE-ID:20261109T090000Z
+STATUS:Cancelled
+END:VEVENT''').single;
+      expect(e.exdates.single.toUtc(), DateTime.utc(2026, 11, 9, 9));
+    });
+  });
+
+  test('ends of another type than the start', () {
+    DateTime end(String lines) => events('BEGIN:VEVENT\nUID:u\n$lines\nEND:VEVENT').single.end;
+    expect(end('DTSTART;VALUE=DATE:20261102\nDTEND:20261103T120000'), DateTime(2026, 11, 4));
+    expect(end('DTSTART;VALUE=DATE:20261102\nDTEND:20261103T000000'), DateTime(2026, 11, 3));
+    expect(end('DTSTART;VALUE=DATE:20261102\nDTEND;VALUE=DATE:20261102'), DateTime(2026, 11, 3));
+    expect(end('DTSTART:20261102T090000Z\nDTEND;VALUE=DATE:20261103').toUtc(), DateTime.utc(2026, 11, 3));
+    expect(end('DTSTART:20261102T090000Z\nDTEND:20261102T080000Z').toUtc(), DateTime.utc(2026, 11, 2, 9));
+    expect(end('DTSTART:20261102T090000Z').toUtc(), DateTime.utc(2026, 11, 2, 9));
+  });
+
+  group('guests', () {
+    test('organizer first, answers, rooms left out', () {
+      final e = events(appleIcs.replaceAll('\r\n', '\n').split('END:VTIMEZONE\n')[1].split('END:VCALENDAR')[0],
+              selfAddresses: {'BOB@example.com'})
+          .single;
+      expect(e.attendees, hasLength(2));
+      final [alice, bob] = e.attendees;
+      expect((alice.email, alice.name, alice.status, alice.isOrganizer, alice.isSelf),
+          ('alice@example.com', 'Alice', AttendeeStatus.accepted, true, false));
+      expect((bob.email, bob.name, bob.status, bob.isOrganizer, bob.isSelf),
+          ('Bob@Example.com', 'Bob "Bobby" Martin', AttendeeStatus.declined, false, true));
+      expect(e.selfResponse, AttendeeStatus.declined);
+    });
+
+    test('an organizer who is not in the list, and every answer', () {
+      final e = events('''
+BEGIN:VEVENT
+UID:u
+DTSTART:20261102T090000Z
+ORGANIZER:MAILTO:chef@example.com
+ATTENDEE;PARTSTAT=TENTATIVE:mailto:a@example.com
+ATTENDEE:mailto:b@example.com
+ATTENDEE;PARTSTAT=DELEGATED;DELEGATED-TO="mailto:d@example.com":mailto:c@example.com
+ATTENDEE;PARTSTAT=accepted;CN=:mailto:d@example.com
+ATTENDEE:urn:uuid:1234
+END:VEVENT''').single;
+      expect([for (final a in e.attendees) (a.email, a.status, a.isOrganizer)], [
+        ('chef@example.com', AttendeeStatus.accepted, true),
+        ('a@example.com', AttendeeStatus.tentative, false),
+        ('b@example.com', AttendeeStatus.needsAction, false),
+        ('c@example.com', AttendeeStatus.declined, false),
+        ('d@example.com', AttendeeStatus.accepted, false),
+      ]);
+      expect(e.attendees.map((a) => a.name), everyElement(isNull));
+      expect(e.selfResponse, isNull);
+    });
+  });
+
+  test('a large calendar is read quickly', () {
+    final body = StringBuffer();
+    for (var i = 0; i < 5000; i++) {
+      final day = DateTime.utc(2020, 1, 1 + i % 2500);
+      final date = '${day.year}${'${day.month}'.padLeft(2, '0')}${'${day.day}'.padLeft(2, '0')}';
+      body.write('BEGIN:VEVENT\nUID:$i@example.com\nDTSTART;TZID=Bureau:${date}T090000\n'
+          'DTEND;TZID=Bureau:${date}T100000\nSUMMARY:Réunion $i\nDESCRIPTION:${'texte ' * 20}\n'
+          'ATTENDEE;CN=Bob;PARTSTAT=ACCEPTED:mailto:bob@example.com\nEND:VEVENT\n');
+    }
+    body.write('BEGIN:VTIMEZONE\nTZID:Bureau\nBEGIN:STANDARD\nDTSTART:16010101T000000\n'
+        'TZOFFSETFROM:+0900\nTZOFFSETTO:+0900\nEND:STANDARD\nEND:VTIMEZONE');
+    final list = events(body.toString());
+    expect(list, hasLength(5000));
+    expect(list.last.start.toUtc().hour, 0);
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }

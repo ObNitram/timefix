@@ -501,6 +501,21 @@ void main() {
       expect(await send('executeTask', [refreshTask, null]), isTrue);
     });
 
+    test('a task that waits for the app stops at once', () async {
+      final asked = Completer<void>();
+      final app = serve(RefreshHandshake.app, (_) {
+        asked.complete();
+        return Completer<void>().future;
+      });
+      unawaited(send('executeTask', [rescheduleTask, null]));
+      await asked.future;
+      await send('onTaskStopped', [rescheduleTask, 0]).timeout(const Duration(seconds: 2));
+      // Nor does it work after that.
+      app.close();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(IsolateNameServer.lookupPortByName(RefreshHandshake.job), isNull);
+    });
+
     for (final (name, replaced) in [('stopped by the system', false), ('that the app replaces', true)]) {
       test('a task $name leaves at once, even while it waits for the network', () async {
         sqfliteFfiInit();

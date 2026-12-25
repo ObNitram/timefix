@@ -44,10 +44,10 @@ class _Task {
   bool _stopped = false;
   var _left = Completer<void>();
   Future<SqliteCalendarRepository>? _database;
-  Future<void>? _run;
+  Future<void>? _working;
 
-  Future<void> run({required bool sync}) =>
-      _run = takeTurn(_work, sync: sync, timeout: _syncTime * 1.2, leave: _leave);
+  Future<void> run({required bool sync}) => takeTurn((serve) => _working = _work(serve),
+      sync: sync, timeout: _syncTime * 1.2, leave: _leave);
 
   Future<void> _work(Future<void> Function(Refresh refresh) serve) async {
     if (_stopped) throw StateError('Stopped by the system');
@@ -85,7 +85,7 @@ class _Task {
   Future<void> stop() async {
     _stopped = true;
     _leave();
-    await _run?.timeout(const Duration(seconds: 5)).catchError((Object _) {});
+    await _working?.timeout(const Duration(seconds: 5)).catchError((Object _) {});
   }
 }
 

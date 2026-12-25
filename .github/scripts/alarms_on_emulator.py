@@ -10,9 +10,11 @@ The server is a development one (admin / admin-dev-password).
 import base64
 import json
 import re
+import struct
 import subprocess
 import sys
 import time
+import traceback
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -62,6 +64,30 @@ def set_clock(at):
 def screenshot(name):
     SHOTS.mkdir(parents=True, exist_ok=True)
     (SHOTS / f'{name}.png').write_bytes(adb('exec-out', 'screencap', '-p', binary=True))
+
+
+def sample(raw):
+    """Some pixels of the output of "screencap"."""
+    width, height = struct.unpack('<II', raw[:8])
+    header = len(raw) - width * height * 4
+    return [raw[header + (y * height // 40 * width + x * width // 20) * 4:][:3] for y in range(40) for x in range(20)]
+
+
+def film_while(action):
+    """What the screen shows during the seconds that follow [action]."""
+    folder = '/data/local/tmp/film'
+    film = subprocess.Popen(['adb', 'shell', f'mkdir -p {folder}; for i in $(seq 10 39); '
+                             f'do screencap {folder}/$i; done'])
+    action()
+    film.wait(120)
+    names = shell(f'ls {folder}').split()
+    images = [sample(adb('exec-out', 'cat', f'{folder}/{name}', binary=True)) for name in names]
+    shell(f'rm -r {folder}')
+    return images
+
+
+def alike(a, b):
+    return sum(x == y for x, y in zip(a, b)) / len(a)
 
 
 def nodes():
@@ -140,7 +166,7 @@ def sound_plays():
 
 def on_top():
     return any(APP in line for line in shell('dumpsys activity activities').splitlines()
-               if 'topResumedActivity' in line)
+               if 'ResumedActivity' in line)
 
 
 def check_silent():
@@ -206,6 +232,7 @@ def locked_phone(at):
     print('The phone is locked and the app closed', flush=True)
     wait_for('the alarm is planned', lambda: planned().get('Locked') == at, 90)
     screenshot('2-calendar')
+    calendar = sample(adb('exec-out', 'screencap', binary=True))
     shell(f'locksettings set-pin {PIN}')
     close_app()
     shell('input keyevent SLEEP')
@@ -216,8 +243,11 @@ def locked_phone(at):
     wait_for('the app is over the lock screen', on_top, 30)
     stop = wait_for('the ringing screen', lambda: shown('Locked') is not None and shown('Stop'), 60)
     screenshot('3-locked')
-    tap(stop)
+    film = film_while(lambda: tap(stop))
+    seen = [round(alike(calendar, image), 2) for image in film]
+    print('  likeness to the calendar:', *seen)
     check_silent()
+    assert max(seen) < 0.5, 'The calendar was visible on a locked phone'
     wait_for('the calendar is not left over the lock screen', lambda: not on_top(), 15)
     screenshot('4-locked-after')
     shell(f'locksettings clear --old {PIN}')
@@ -233,6 +263,7 @@ def phone_in_use():
     close_app()
     wait_until(at)
     wait_for('the alarm sound plays', sound_plays, 20)
+    time.sleep(3)
     screenshot('5-in-use')
     shell('cmd statusbar expand-notifications')
     time.sleep(3)
@@ -290,9 +321,12 @@ def time_zone():
 
 
 def become_root():
-    adb('root')
-    time.sleep(3)
-    adb('wait-for-device')
+    def is_root():
+        adb('root', check=False)
+        time.sleep(3)
+        adb('wait-for-device')
+        return shell('id -u', check=False).strip() == '0'
+    wait_for('the clock can be changed', is_root)
     shell('settings put global auto_time 0')
 
 
@@ -314,10 +348,12 @@ def main():
 try:
     main()
 except BaseException:
+    traceback.print_exc()
+    adb('wait-for-device')
     screenshot('failure')
     print('\n'.join(filter(None, (label(n).strip() for n in nodes()))))
     print('planned:', planned())
-    raise
+    sys.exit(1)
 finally:
     log = adb('logcat', '-d', '-s', 'TimefixAlarm', 'TimefixBoot', 'flutter', 'AndroidRuntime:E', 'WM-WorkerWrapper')
     print('\n'.join(line for line in log.splitlines() if 'WM-' not in line or 'fluttercommunity' in line))

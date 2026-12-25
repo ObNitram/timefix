@@ -164,6 +164,8 @@ def restart():
     before = now()
     restart_phone()
     shell('input keyevent WAKEUP; wm dismiss-keyguard')
+    # Up to a minute on Android 16, and more when the machine is slow.
+    wait_for('the screen can be read', nodes, 300)
     go_to_widget()
     # The emulator takes the time of this machine again.
     become_root()

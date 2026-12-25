@@ -39,6 +39,9 @@ class SqliteCalendarRepository implements CalendarRepository {
       dbPath,
       options: OpenDatabaseOptions(
         version: _version,
+        // Only the default in debug mode. One left by an isolate that was
+        // killed would make every other user of the connection wait for ever.
+        rollbackActiveTransactionOnOpen: true,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, version) async {
           await _createSchema(db);

@@ -371,15 +371,61 @@ void main() {
       addTearDown(app.close);
       await stopBackgroundRefresh();
       expect(log, ['refresh opens', 'refresh closes']);
-      // Not a failure to try again: the app does the work.
-      await first;
       // From now on, they ask the app, which answers once it is ready.
       final next = task('time zone', sync: false);
+      var done = 0;
+      unawaited(first.then((_) => done++));
+      unawaited(next.then((_) => done++));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(done, 0);
       final asked = <Object?>[];
-      app.serve((message) async => asked.add(message));
-      await next;
-      expect((asked.single! as List).first, isFalse);
+      app.serve((message) async => asked.add((message! as List).first));
+      await Future.wait([first, next]);
+      expect(asked, unorderedEquals([true, false]));
       expect(log, hasLength(2));
+    });
+
+    test('do the work after all when the app leaves before it has', () async {
+      final stopped = Completer<void>();
+      var synced = stopped.future;
+      final first = takeTurn(
+        sync: true,
+        timeout: timeout,
+        leave: () => stopped.completeError('closed'),
+        (serve) async {
+          log.add('opens');
+          await serve(({required sync}) => synced);
+          log.add('done');
+        },
+      );
+      while (log.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final app = RefreshHandshake.reserve(RefreshHandshake.app);
+      await stopBackgroundRefresh();
+      synced = Future.value();
+      app.close();
+      await first;
+      expect(log, ['opens', 'opens', 'done']);
+    });
+
+    test('the first one stays open until the work of the others is done', () async {
+      final own = Completer<void>(), other = Completer<void>();
+      final first = takeTurn(sync: true, timeout: timeout, leave: () {}, (serve) async {
+        await serve(({required sync}) async {
+          await (sync ? own : other).future;
+          log.add(sync ? 'syncs' : 'reschedules');
+        });
+        log.add('closes');
+      });
+      final second = task('time zone', sync: false);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      own.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(log, ['syncs']);
+      other.complete();
+      await Future.wait([first, second]);
+      expect(log, ['syncs', 'reschedules', 'closes']);
     });
 
     test('the app does not wait when there is no task', () async {
@@ -455,10 +501,7 @@ void main() {
       expect(await send('executeTask', [refreshTask, null]), isTrue);
     });
 
-    for (final (name, stop) in [
-      ('stopped by the system', () => send('onTaskStopped', [refreshTask, 0])),
-      ('that the app replaces', stopBackgroundRefresh),
-    ]) {
+    for (final (name, replaced) in [('stopped by the system', false), ('that the app replaces', true)]) {
       test('a task $name leaves at once, even while it waits for the network', () async {
         sqfliteFfiInit();
         final dir = await Directory.systemTemp.createTemp('timefix_refresh');
@@ -485,7 +528,14 @@ void main() {
         await syncing.future;
         final other = RefreshHandshake.ask(RefreshHandshake.job,
             message: [false, 'xx'], timeout: const Duration(seconds: 20));
-        await stop();
+        if (replaced) {
+          final app = RefreshHandshake.reserve(RefreshHandshake.app);
+          addTearDown(app.close);
+          await stopBackgroundRefresh();
+          app.serve((_) async {});
+        } else {
+          await send('onTaskStopped', [refreshTask, 0]);
+        }
         expect(IsolateNameServer.lookupPortByName(RefreshHandshake.job), isNull);
         expect(await other, isFalse);
         expect(await task, isTrue);

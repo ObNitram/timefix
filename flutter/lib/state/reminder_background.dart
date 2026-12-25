@@ -41,7 +41,8 @@ void backgroundRefreshDispatcher() {
 Duration get _syncTime => Platform.isIOS ? const Duration(seconds: 18) : const Duration(minutes: 5);
 
 class _Task {
-  final _stopped = Completer<void>();
+  bool _stopped = false;
+  var _left = Completer<void>();
   Future<SqliteCalendarRepository>? _database;
   Future<void>? _run;
 
@@ -49,6 +50,9 @@ class _Task {
       _run = takeTurn(_work, sync: sync, timeout: _syncTime * 1.2, leave: _leave);
 
   Future<void> _work(Future<void> Function(Refresh refresh) serve) async {
+    if (_stopped) throw StateError('Stopped by the system');
+    // It may be the second time, when the app has left at once.
+    final left = _left = Completer();
     tzdata.initializeTimeZones();
     final repository = await (_database = SqliteCalendarRepository.open());
     try {
@@ -59,7 +63,7 @@ class _Task {
       ]);
       try {
         await serve(({required sync}) =>
-            refreshInBackground(container, sync: sync, syncTime: _syncTime, stopped: _stopped.future));
+            refreshInBackground(container, sync: sync, syncTime: _syncTime, stopped: left.future));
       } finally {
         container.dispose();
       }
@@ -71,7 +75,7 @@ class _Task {
   /// Ends [_work] early. Closing the database cancels a transaction in
   /// progress, and what was not saved is synced again later.
   void _leave() {
-    if (!_stopped.isCompleted) _stopped.complete();
+    if (!_left.isCompleted) _left.complete();
     _database?.then((repository) => repository.close()).ignore();
   }
 
@@ -79,6 +83,7 @@ class _Task {
   /// destroys its isolate: a transaction left open would lock the database
   /// until the end of the process.
   Future<void> stop() async {
+    _stopped = true;
     _leave();
     await _run?.timeout(const Duration(seconds: 5)).catchError((Object _) {});
   }
@@ -108,7 +113,8 @@ typedef Refresh = Future<void> Function({required bool sync});
 ///
 /// [work] opens the data, gives what refreshes it to `serve`, and closes it.
 /// It is not called when another isolate did the refresh. [leave] ends it
-/// early, when the app starts.
+/// early, when the app starts: the task then waits until the app has done the
+/// work, as the system would not run it again if the app were closed before.
 @visibleForTesting
 Future<void> takeTurn(
   Future<void> Function(Future<void> Function(Refresh refresh) serve) work, {
@@ -153,7 +159,8 @@ Future<void> takeTurn(
     });
     try {
       // The app may have looked for a task just before this one took the name.
-      if (await askApp() || appStarts) return;
+      if (await askApp()) return;
+      if (appStarts) continue;
       working = true;
       request(sync);
       await work((refresh) async {
@@ -171,7 +178,6 @@ Future<void> takeTurn(
       return;
     } catch (_) {
       if (!appStarts) rethrow;
-      return;
     } finally {
       turn.close();
     }

@@ -17,11 +17,16 @@ public sealed record DavPath(DavResourceKind Kind, string? User = null, string? 
 {
     public const string Prefix = "/dav";
 
+    /// <summary>Longest name of a calendar object.</summary>
+    private const int MaxNameLength = 255;
+
     /// <summary>Parses the decoded path relative to <see cref="Prefix"/>.</summary>
-    public static DavPath Parse(string? relative)
+    public static DavPath Parse(string? relative) =>
+        Parse((relative ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries));
+
+    private static DavPath Parse(string[] segments)
     {
-        var segments = (relative ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Any(s => s is "." or "..")) return new(DavResourceKind.Unknown);
+        if (segments.Any(s => s is "." or ".." || s.Contains('\0'))) return new(DavResourceKind.Unknown);
         return segments switch
         {
             [] => new(DavResourceKind.Root),
@@ -43,11 +48,20 @@ public sealed record DavPath(DavResourceKind Kind, string? User = null, string? 
         {
             path = abs.AbsolutePath;
         }
-        path = Uri.UnescapeDataString(path);
-        var prefix = pathBase + Prefix;
-        if (!path.StartsWith(prefix, StringComparison.Ordinal)) return null;
-        return Parse(path[prefix.Length..]);
+        // A name can contain an encoded slash: split first, then decode.
+        var segments = Array.ConvertAll(path.Split('/', StringSplitOptions.RemoveEmptyEntries), Uri.UnescapeDataString);
+        var prefix = (pathBase + Prefix).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.AsSpan().StartsWith(prefix) ? Parse(segments[prefix.Length..]) : null;
     }
+
+    /// <summary>
+    /// Whether an object can be created with this name. The web server leaves
+    /// "%2F" as it is in URLs, so a name with a slash would not have the same
+    /// address in every request.
+    /// </summary>
+    public static bool IsValidObjectName(string name) =>
+        name.Length <= MaxNameLength && !name.Contains('/') &&
+        !name.Contains("%2F", StringComparison.OrdinalIgnoreCase);
 
     public static string Href(string pathBase, params string[] segments)
     {

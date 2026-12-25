@@ -193,8 +193,9 @@ public class CalDavTests : IDisposable
     public async Task Unsupported_report_is_rejected()
     {
         var r = await _admin.SendAsync("REPORT", Cal,
-            """<d:sync-collection xmlns:d="DAV:"><d:sync-token/><d:prop><d:getetag/></d:prop></d:sync-collection>""");
+            """<d:expand-property xmlns:d="DAV:"><d:property name="owner"/></d:expand-property>""");
         Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode);
+        Assert.Contains("supported-report", await r.Content.ReadAsStringAsync());
     }
 
     [Fact]

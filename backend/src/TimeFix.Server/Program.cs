@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.ResponseCompression;
 using TimeFix.Server.Api;
 using TimeFix.Server.Auth;
 using TimeFix.Server.CalDav;
@@ -33,6 +34,15 @@ builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<CalDavHandler>();
+builder.Services.Configure<CalDavOptions>(config.GetSection(CalDavOptions.Section));
+
+// Calendars are text and shrink about ten times. This is safe with HTTPS: no
+// page sends back a text taken from its URL, which the BREACH attack needs.
+builder.Services.AddResponseCompression(o =>
+{
+    o.EnableForHttps = true;
+    o.MimeTypes = [.. ResponseCompressionDefaults.MimeTypes, "text/calendar"];
+});
 
 builder.Services.AddAuthentication(BasicAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, BasicAuthenticationHandler>(BasicAuthenticationHandler.SchemeName, null);
@@ -75,6 +85,7 @@ using (var scope = app.Services.CreateScope())
 
 if (behindProxy) app.UseForwardedHeaders();
 if (config["PathBase"] is { Length: > 0 } pathBase) app.UsePathBase(pathBase);
+app.UseResponseCompression();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

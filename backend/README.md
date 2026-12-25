@@ -97,6 +97,9 @@ Variables d'environnement (`__` sépare les niveaux) :
 | `ReverseProxy__Enabled` | `false` | Faire confiance à `X-Forwarded-For` / `X-Forwarded-Proto` |
 | `PathBase` | — | Préfixe d'URL si servi sous un sous-chemin |
 | `CalDav__MaxResourceSize` | `1000000` | Taille maximale d'un événement (octets) |
+| `CalDav__MaxCalendarsPerUser` | `100` | Calendriers par compte (`0` : pas de limite) |
+| `CalDav__MaxObjectsPerCalendar` | `50000` | Événements par calendrier (`0` : pas de limite) |
+| `CalDav__MaxBytesPerUser` | `1000000000` | Taille totale des événements d'un compte, en octets (`0` : pas de limite) |
 | `RateLimit__PermitsPerMinute` | `600` | Requêtes par minute et par adresse IP |
 
 Les migrations de la base sont appliquées automatiquement au démarrage.
@@ -111,22 +114,66 @@ Les migrations de la base sont appliquées automatiquement au démarrage.
 | `/dav/calendars/{user}/{calendrier}/` | Calendrier (un `GET` exporte un seul fichier `.ics`) |
 | `/dav/calendars/{user}/{calendrier}/{nom}.ics` | Événement |
 
-Méthodes supportées : `OPTIONS`, `PROPFIND`, `PROPPATCH` (nom, description,
-couleur), `MKCALENDAR`, `REPORT` (`calendar-query` avec filtre de composant et
-de plage de dates, `calendar-multiget`), `GET`/`HEAD`, `PUT`, `DELETE`, avec
-ETags et préconditions `If-Match` / `If-None-Match`. Propriétés courantes :
-`current-user-principal`, `getctag`, `calendar-color` (Apple),
-`supported-calendar-component-set`, `current-user-privilege-set`…
+### Méthodes
 
-Limites de cette version :
+| Méthode | Rôle |
+|---|---|
+| `PROPFIND` | Propriétés d'une ressource et, avec `Depth: 1`, de son contenu |
+| `PROPPATCH` | Nom, description, couleur ; les propriétés propres à un client (`calendar-order`, `calendar-timezone`…) sont conservées telles quelles |
+| `MKCALENDAR` | Crée un calendrier, avec les types qu'il accepte (`supported-calendar-component-set`) |
+| `REPORT` | Voir ci-dessous |
+| `GET` / `HEAD` | Un événement, ou tout un calendrier dans un seul fichier ; `304` si rien n'a changé |
+| `PUT` / `DELETE` | Avec les préconditions `If-Match` / `If-None-Match` |
+| `COPY` / `MOVE` | Copie ou déplace un événement, aussi d'un calendrier à l'autre |
 
-* Compatibilité testée avec l'application TimeFix uniquement.
-* Pas de `sync-collection` (synchro incrémentale) : les clients utilisent le `getctag`.
+Chaque modification est faite dans une transaction qui verrouille d'abord le
+calendrier : si deux appareils modifient en même temps la même version d'un
+événement, un seul réussit et l'autre reçoit `412`.
+
+### Rapports
+
+* `calendar-query` : tous les filtres de la RFC 4791 (composants, propriétés,
+  paramètres, texte, absence, plage de dates). Un filtre inconnu est refusé
+  avec `403`, jamais ignoré.
+* `calendar-multiget` : 5000 adresses au plus par requête.
+* `sync-collection` (RFC 6578) : seulement ce qui a changé depuis un jeton, avec
+  `limit` si le client le demande. Les suppressions sont conservées un an. Un
+  jeton plus ancien, ou plus récent que la sauvegarde qui vient d'être restaurée,
+  est refusé (`valid-sync-token`) et le client retélécharge le calendrier.
+* `free-busy-query` : les heures occupées d'un calendrier, sans aucun détail.
+
+`calendar-data` accepte `expand` (les occurrences d'une série, en UTC),
+`limit-recurrence-set` et le choix des composants et propriétés. Une série
+impossible à développer (fuseau inconnu, plus de 5000 occurrences…) est envoyée
+entière.
+
+### Ce que le serveur modifie ou refuse
+
+* Les événements sont stockés tels que le client les a envoyés. Seuls les
+  caractères interdits en XML sont retirés, et les textes qui ne sont pas en
+  UTF-8 convertis ; la réponse ne contient alors pas d'`ETag`, pour que le
+  client relise l'événement.
+* `403` : données invalides, `VEVENT` sans `DTSTART`, propriété `METHOD`, `UID`
+  déjà utilisé dans le calendrier ou différent de celui de l'événement remplacé,
+  type refusé par le calendrier, nom contenant `/` ou `%2F`.
+* `507` avec `quota-not-exceeded` : une des limites de la configuration est
+  atteinte. Modifier ou supprimer reste possible, sauf si un événement grossit
+  au-delà de la taille totale.
+
+### Limites de cette version
+
+* Testé avec l'application TimeFix et la bibliothèque python-caldav, pas avec
+  les autres clients.
 * Pas de partage de calendriers entre utilisateurs, d'invitations (CalDAV
   scheduling) ni de rappels côté serveur.
-* Le filtre par plage de dates est volontairement large (marge de ±14 h pour
-  les fuseaux horaires, séries sans fin considérées comme illimitées) : il peut
-  renvoyer quelques événements en trop, jamais en moins.
+* Les droits d'accès sont en lecture seule : la méthode `ACL` et les rapports de
+  recherche d'utilisateurs (`principal-property-search`, `expand-property`)
+  n'existent pas.
+* Une journée entière ou une heure sans fuseau est cherchée dans le fuseau donné
+  par la requête (`timezone`, `timezone-id`) ou par le calendrier
+  (`calendar-timezone`). Sans fuseau connu, la recherche est large de ±14 h : elle
+  peut renvoyer quelques événements en trop, jamais en moins. Il en va de même
+  pour une règle de répétition impossible à calculer.
 
 ## Développement
 
@@ -155,7 +202,11 @@ Organisation du code :
 
 ```
 src/TimeFix.Server/
-├── CalDav/      protocole : routeur (CalDavHandler), XML WebDAV, chemins, analyse iCalendar
+├── CalDav/      protocole
+│   ├── CalDavHandler*.cs    requêtes : propriétés, calendriers, événements, rapports
+│   ├── Dav*.cs, SyncToken.cs    XML WebDAV, chemins, jetons de synchronisation
+│   ├── Ics*.cs    lecture et écriture d'iCalendar : texte, composants, dates, contrôles
+│   └── Calendar*.cs, OccurrenceFinder.cs…    filtres, occurrences, export, heures occupées
 ├── Auth/        authentification Basic (cache des vérifications, blocage anti-force brute)
 ├── Users/       comptes (création, mots de passe, admin initial)
 ├── Api/         API JSON d'administration

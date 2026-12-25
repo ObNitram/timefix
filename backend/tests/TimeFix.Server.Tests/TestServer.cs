@@ -25,12 +25,16 @@ public sealed class TimeFixFactory : WebApplicationFactory<Program>
 
     public bool IsPostgres => !string.IsNullOrEmpty(_postgres);
 
+    /// <summary>Extra configuration, to fill in before the first client is created.</summary>
+    public Dictionary<string, string> Settings { get; } = [];
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("Admin:Username", AdminUser);
         builder.UseSetting("Admin:Password", AdminPassword);
         builder.UseSetting("RateLimit:PermitsPerMinute", "100000");
+        foreach (var (key, value) in Settings) builder.UseSetting(key, value);
         if (IsPostgres)
         {
             builder.UseSetting("Database:Provider", "Postgres");
@@ -70,6 +74,13 @@ public sealed class TimeFixFactory : WebApplicationFactory<Program>
     }
 
     public HttpClient AdminClient() => ClientFor(AdminUser, AdminPassword);
+
+    /// <summary>Runs code on the database of the server, e.g. to put an old row in it.</summary>
+    public async Task<T> WithDbAsync<T>(Func<TimeFixDbContext, Task<T>> action)
+    {
+        using var scope = Services.CreateScope();
+        return await action(scope.ServiceProvider.GetRequiredService<TimeFixDbContext>());
+    }
 }
 
 public static class Dav
@@ -95,6 +106,36 @@ public static class Dav
         }
         return await client.SendAsync(request);
     }
+
+    /// <summary>PROPFIND of some properties. The prefixes d, c, cs and i are declared.</summary>
+    public static async Task<XDocument> PropfindAsync(this HttpClient client, string path, string props, string depth = "0")
+    {
+        var r = await client.SendAsync("PROPFIND", path, $"""
+            <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/"
+              xmlns:i="http://apple.com/ns/ical/"><d:prop>{props}</d:prop></d:propfind>
+            """, headers: new Dictionary<string, string> { ["Depth"] = depth });
+        Assert.Equal(207, (int)r.StatusCode);
+        return await r.XmlAsync();
+    }
+
+    /// <summary>REPORT whose body is <paramref name="name"/> with <paramref name="content"/>.</summary>
+    public static Task<HttpResponseMessage> ReportAsync(this HttpClient client, string path, string name, string content) =>
+        client.SendAsync("REPORT", path,
+            $"""<{name} xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">{content}</{name}>""",
+            headers: new Dictionary<string, string> { ["Depth"] = "1" });
+
+    /// <summary>Names of the preconditions given in an error response.</summary>
+    public static async Task<List<string>> ErrorAsync(this HttpResponseMessage response)
+    {
+        var doc = await response.XmlAsync();
+        Assert.Equal(D + "error", doc.Root!.Name);
+        return doc.Root.Elements().Select(e => e.Name.LocalName).ToList();
+    }
+
+    /// <summary>A calendar object made of the given components, one property per line.</summary>
+    public static string Ics(params string[] components) =>
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n" +
+        string.Concat(components.Select(c => c.ReplaceLineEndings("\r\n").Trim() + "\r\n")) + "END:VCALENDAR\r\n";
 
     public static async Task<XDocument> XmlAsync(this HttpResponseMessage response) =>
         XDocument.Parse(await response.Content.ReadAsStringAsync());

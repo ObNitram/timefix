@@ -317,8 +317,9 @@ def background_refresh():
     # Past the half-hour between two refreshes.
     set_clock(now() + timedelta(minutes=40))
     jobs = shell(f'dumpsys jobscheduler {APP}')
-    job = re.search(r'JOB #(?:(?P<space>[\w.@/]+):)?u0a\d+/(?P<id>\d+):.*SystemJobService', jobs)
-    assert job, f'No periodic job:\n{jobs[:3000]}'
+    # "JOB #u0a190/3: …" or, on recent versions, "JOB name.space:u0a190/3: …".
+    job = re.search(r'JOB (?:#|(?P<space>\S+):)u0a\d+/(?P<id>\d+): .*SystemJobService', jobs)
+    assert job, '\n'.join(['No periodic job:', *(line for line in jobs.splitlines() if APP in line)])
     space = f"-n {job['space']} " if job['space'] else ''
     print(' ', shell(f"cmd jobscheduler run -f {space}{APP} {job['id']}").strip())
     wait_for('the new alarms are planned', lambda: planned().get('Tomorrow') == tomorrow and 'All day' in planned(), 90)

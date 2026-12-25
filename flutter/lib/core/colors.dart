@@ -109,6 +109,10 @@ Color onColor(Color background) {
   return Colors.black;
 }
 
+/// Color of an event that is over, on [surface].
+Color pastColor(Color color, Color surface) =>
+    Color.alphaBlend(color.withValues(alpha: 0.45), surface);
+
 /// WCAG contrast between two opaque colors, from 1 (same) to 21 (black on
 /// white).
 double contrastRatio(Color a, Color b) {

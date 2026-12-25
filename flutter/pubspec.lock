@@ -849,6 +849,13 @@ packages:
       relative: true
     source: path
     version: "1.0.0"
+  timefix_widget:
+    dependency: "direct main"
+    description:
+      path: "packages/timefix_widget"
+      relative: true
+    source: path
+    version: "1.0.0"
   timezone:
     dependency: "direct main"
     description:

@@ -1,0 +1,22 @@
+name: timefix_widget
+description: "Home-screen widget of TimeFix on Android: the week, as a grid."
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.13.7
+  flutter: '>=3.47.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+# Native code only, in a plugin so that the background isolates of the app can
+# update the widget too. The Dart side is lib/data/platform/week_widget.dart
+# of the app; the widget of iOS is in ios/WeekWidget.
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.obnitram.timefix.widget
+        pluginClass: TimefixWidgetPlugin

@@ -444,6 +444,10 @@ class EventOccurrence {
     return end.isAfter(start) && e.isAfter(s);
   }
 
+  /// Drawn above the hours in the day and week views: all-day events, and
+  /// those that last a day or more.
+  bool get inAllDayArea => allDay || end.difference(start) >= const Duration(hours: 24);
+
   /// Stable key identifying this occurrence (event id + start).
   String get key => '${event.id}@${start.millisecondsSinceEpoch}';
 

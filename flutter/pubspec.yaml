@@ -60,6 +60,8 @@ dependencies:
   url_launcher: ^6.3.3
   timefix_reminders:
     path: packages/timefix_reminders
+  timefix_widget:
+    path: packages/timefix_widget
 
 dev_dependencies:
   flutter_test:

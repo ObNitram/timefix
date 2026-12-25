@@ -36,7 +36,7 @@ class EventLook {
     final color = o.color.withValues(alpha: 1);
     final over = ref.watch(currentMinuteProvider.select((now) => !o.end.isAfter(now)));
     final declined = o.event.isDeclined;
-    final shown = over ? Color.alphaBlend(color.withValues(alpha: 0.45), surface) : color;
+    final shown = over ? pastColor(color, surface) : color;
     final background = declined ? surface : shown;
     return EventLook._(
       background: background,

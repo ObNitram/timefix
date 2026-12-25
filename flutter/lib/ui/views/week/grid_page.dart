@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/date_utils.dart';
-import '../../../domain/models.dart';
 import '../../../state/clock.dart';
 import '../../../state/providers.dart';
 import '../../format.dart';
@@ -205,15 +204,8 @@ class GridPageState extends ConsumerState<GridPage> {
   @override
   Widget build(BuildContext context) {
     final occurrences = ref.watch(occurrencesProvider(range)).value ?? const [];
-    final allDay = <EventOccurrence>[];
-    final timed = <EventOccurrence>[];
-    for (final o in occurrences) {
-      if (o.allDay || o.end.difference(o.start) >= const Duration(hours: 24)) {
-        allDay.add(o);
-      } else {
-        timed.add(o);
-      }
-    }
+    final allDay = [for (final o in occurrences) if (o.inAllDayArea) o];
+    final timed = [for (final o in occurrences) if (!o.inAllDayArea) o];
     final days = [for (var i = 0; i < widget.dayCount; i++) addDays(widget.firstDay, i)];
     // The headers, the all-day area and the grid share it, to stay aligned.
     final gutter = hourGutterWidth(context);

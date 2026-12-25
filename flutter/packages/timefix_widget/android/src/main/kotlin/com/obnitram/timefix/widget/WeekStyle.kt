@@ -36,6 +36,9 @@ internal class WeekStyle(context: Context) {
 
         fun widthOf(text: String): Int = widthOf(text, size)
 
+        /** Whether [text] is not wider than [width], if needed with letters of [smallest] dp. */
+        fun fits(text: String, width: Int, smallest: Float): Boolean = widthOf(text, smallest * density) <= width
+
         /** The size at which [text] is not wider than [width], at least [smallest] dp. */
         fun sizeFor(text: String, width: Int, smallest: Float): Float {
             var fitting = size

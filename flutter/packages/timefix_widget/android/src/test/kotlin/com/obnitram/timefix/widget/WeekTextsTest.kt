@@ -27,7 +27,7 @@ class WeekTextsTest {
         fun titles(language: String, start: String) = texts(language).titles(LocalDate.parse(start), 2026)
         assertEquals(listOf("Novembre", "Nov."), titles("fr", "2026-11-09"))
         assertEquals("Nov. – déc.", titles("fr", "2026-11-30").first())
-        assertEquals("Déc. 2026 – janv. 2027", titles("fr", "2026-12-28").first())
+        assertEquals(listOf("Déc. 2026 – janv. 2027", "Déc. – janv. 2027"), titles("fr", "2026-12-28"))
         assertEquals("Janvier 2027", titles("fr", "2027-01-04").first())
         assertEquals("Mars – avr. 2027", titles("fr", "2027-03-29").first())
         assertEquals(listOf("November", "Nov"), titles("en", "2026-11-09"))

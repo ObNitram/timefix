@@ -20,5 +20,6 @@
         android:fontFamily="sans-serif-medium"
         android:hyphenationFrequency="none"
         android:importantForAccessibility="no"
-        android:includeFontPadding="false" />
+        android:includeFontPadding="false"
+        android:textColor="@color/week_widget_text" />
 </FrameLayout>

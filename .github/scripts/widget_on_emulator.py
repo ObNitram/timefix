@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the week on the home screen of an Android emulator: the launcher
-shows it, its parts can be touched, and it follows the calendar, the dark mode
-and a restart while the app is closed.
+shows it, its parts can be touched, and it follows the calendar, the dark mode,
+a restart and midnight while the app is closed.
 
   widget_on_emulator.py <apk> <server port on this machine> <screenshot folder>
 
@@ -174,6 +174,13 @@ def restart():
     screenshot('9-after-restart')
 
 
+def midnight(today):
+    print('A new day begins', flush=True)
+    set_clock(today.replace(hour=23, minute=59, second=40))
+    on_widget(f'{spoken(today + timedelta(days=1))}, today', 90)
+    screenshot('10-midnight')
+
+
 def main():
     today = prepare()
     add_event('Design review', today, 11, 2, 'DESCRIPTION:Bring the plans')
@@ -187,6 +194,7 @@ def main():
     background(today)
     dark_mode()
     restart()
+    midnight(today)
 
 
 run(main)

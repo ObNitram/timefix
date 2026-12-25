@@ -17,12 +17,14 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlarmManager
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -37,6 +39,10 @@ class WeekWidgetsTest {
     private val alarms = shadowOf(application.getSystemService(AlarmManager::class.java))
     private val store = WeekWidgetStore(application)
     private val today = LocalDate.now()
+
+    /** The permission is in the manifest of the app. */
+    @Before
+    fun allowExactAlarms() = ShadowAlarmManager.setCanScheduleExactAlarms(true)
 
     private fun addWidget(id: Int) =
         shadowOf(manager).bindAppWidgetId(id, ComponentName(application, WeekWidgetProvider::class.java))
@@ -129,9 +135,32 @@ class WeekWidgetsTest {
             val at = Instant.ofEpochMilli(alarm.triggerAtMs).atZone(ZoneId.systemDefault())
             assertEquals(action, 0, at.minute % 15 + at.second)
             assertTrue(alarm.triggerAtMs - System.currentTimeMillis() in 0..15 * 60_000)
+            // Exact: Android would delay another one by ten minutes.
+            assertEquals(0, alarm.windowLengthMs)
             send(AppWidgetManager.ACTION_APPWIDGET_DISABLED)
             assertTrue(alarms.scheduledAlarms.isEmpty())
         }
+    }
+
+    @Test
+    @Config(sdk = [31, 36])
+    fun `is drawn a little later without the right to exact alarms`() {
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        addWidget(1)
+        send(WeekWidgetProvider.REDRAW)
+        assertEquals(60_000, alarms.scheduledAlarms.single().windowLengthMs)
+    }
+
+    @Test
+    fun `an app that was stopped by force plans the next drawing again`() {
+        val json = snapshotAround(today)
+        val widgets = WeekWidgets(application)
+        widgets.update(json)
+        widgets.update(json)
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        addWidget(1)
+        widgets.update(json)
+        assertEquals(1, alarms.scheduledAlarms.size)
     }
 
     @Test

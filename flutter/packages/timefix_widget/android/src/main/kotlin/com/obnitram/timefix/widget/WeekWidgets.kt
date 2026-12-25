@@ -32,14 +32,18 @@ internal class WeekWidgets(private val context: Context) {
     /** Shows the weeks computed by the app. */
     fun update(json: String) {
         if (store.save(json)) drawAll()
+        // Android forgets the alarm when the user, or the phone, stops the app.
+        else if (ids().isNotEmpty()) planNext()
     }
 
     fun drawAll() {
-        val ids = manager?.getAppWidgetIds(provider) ?: return
+        val ids = ids()
         if (ids.isEmpty()) return
-        ids.forEach(::draw)
         planNext()
+        ids.forEach(::draw)
     }
+
+    private fun ids(): IntArray = manager?.getAppWidgetIds(provider) ?: IntArray(0)
 
     fun draw(id: Int) {
         val now = ZonedDateTime.now()
@@ -72,7 +76,7 @@ internal class WeekWidgets(private val context: Context) {
         draw(id)
     }
 
-    fun forget(ids: IntArray) = ids.forEach(store::forgetWeek)
+    fun forget(id: Int) = store.forgetWeek(id)
 
     fun stop() = alarmManager.cancel(redraw())
 
@@ -89,8 +93,14 @@ internal class WeekWidgets(private val context: Context) {
      */
     private fun planNext() {
         val now = ZonedDateTime.now()
-        val at = now.truncatedTo(ChronoUnit.HOURS).plusMinutes((now.minute / 15 + 1) * 15L)
-        alarmManager.setWindow(AlarmManager.RTC, at.toInstant().toEpochMilli(), 60_000L, redraw())
+        val at = now.truncatedTo(ChronoUnit.HOURS).plusMinutes((now.minute / 15 + 1) * 15L).toInstant().toEpochMilli()
+        // Without the right to exact alarms, that the app has for the reminders,
+        // Android 12 and later may be ten minutes late.
+        if (Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()) {
+            alarmManager.setExact(AlarmManager.RTC, at, redraw())
+        } else {
+            alarmManager.setWindow(AlarmManager.RTC, at, 60_000L, redraw())
+        }
     }
 
     private fun redraw(): PendingIntent = PendingIntent.getBroadcast(

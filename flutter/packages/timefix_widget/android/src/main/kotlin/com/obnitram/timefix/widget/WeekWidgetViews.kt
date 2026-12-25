@@ -74,10 +74,11 @@ internal class WeekWidgetViews(private val context: Context, widgetId: Int, priv
             context.resources.getDimensionPixelSize(R.dimen.week_widget_header_start) -
             context.resources.getDimensionPixelSize(R.dimen.week_widget_header_end)
         val titles = texts.titles(week.start, today.year)
-        val title = titles.find { style.title.widthOf(it) <= room } ?: titles.last()
+        // Smaller letters rather than a shorter title, as long as it looks like a title.
+        val title = titles.find { style.title.fits(it, room, smallest = 14f) } ?: titles.last()
         setTextViewText(R.id.week_widget_title, title)
         setTextViewTextSize(
-            R.id.week_widget_title, TypedValue.COMPLEX_UNIT_PX, style.title.sizeFor(title, room, smallest = 12f))
+            R.id.week_widget_title, TypedValue.COMPLEX_UNIT_PX, style.title.sizeFor(title, room, smallest = 10f))
         setOnClickPendingIntent(R.id.week_widget_title, taps.openWeek(week.start))
     }
 
@@ -192,10 +193,9 @@ internal class WeekWidgetViews(private val context: Context, widgetId: Int, priv
         else setInt(R.id.week_widget_text, "setMaxLines", lines)
     }
 
+    /** A declined event keeps the color of the layout. */
     private fun RemoteViews.textColor(id: Int, event: WeekEvent) {
         if (!event.declined) color(id, "setTextColor", event) { it.text }
-        else if (Build.VERSION.SDK_INT >= 31) setColor(id, "setTextColor", R.color.week_widget_text)
-        else setTextColor(id, context.getColor(R.color.week_widget_text))
     }
 
     /** One of the colors of [event], for the light and the dark mode. */

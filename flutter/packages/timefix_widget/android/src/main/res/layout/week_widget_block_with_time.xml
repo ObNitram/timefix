@@ -26,7 +26,8 @@
             android:fontFamily="sans-serif-medium"
             android:hyphenationFrequency="none"
             android:importantForAccessibility="no"
-            android:includeFontPadding="false" />
+            android:includeFontPadding="false"
+            android:textColor="@color/week_widget_text" />
 
         <TextView
             android:id="@+id/week_widget_time"
@@ -35,6 +36,7 @@
             android:fontFamily="sans-serif"
             android:importantForAccessibility="no"
             android:includeFontPadding="false"
-            android:maxLines="1" />
+            android:maxLines="1"
+            android:textColor="@color/week_widget_text" />
     </LinearLayout>
 </FrameLayout>

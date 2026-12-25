@@ -28,11 +28,12 @@ internal class WeekTexts(private val context: Context) {
         val end = start.plusDays(6)
         val hasYear = start.year != current || end.year != current
         fun month(day: LocalDate, name: String, year: Boolean) = format(day, if (year) "$name yyyy" else name)
-        val short =
-            if (start.month == end.month) month(start, "LLL", hasYear)
-            else month(start, "LLL", hasYear && start.year != end.year) + " – " + month(end, "LLL", hasYear)
-        val full = if (start.month == end.month) month(start, "LLLL", hasYear) else short
-        return listOf(full, short).map(::capitalized)
+        val titles =
+            if (start.month == end.month) listOf("LLLL", "LLL").map { month(start, it, hasYear) }
+            else listOf(start.year != end.year, false).map { twoYears ->
+                month(start, "LLL", twoYears) + " – " + month(end, "LLL", hasYear)
+            }
+        return titles.map(::capitalized)
     }
 
     /** "W", or "Wed" with 3 [letters]. */

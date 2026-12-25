@@ -61,6 +61,40 @@ class RenderingTest {
         picture(show(WeekWidgetViews(application, 1, inParis(NOW)).message(), size), "message")
     }
 
+    @Test
+    fun `message without data, small with the biggest text`() {
+        usePhone("fr", fontScale = 2f)
+        val size = SizeF(240f, 180f)
+        val host = show(WeekWidgetViews(application, 1, inParis(NOW)).message(), size)
+        picture(host, "message-small")
+        val text = host.all().filterIsInstance<TextView>().single()
+        assertTrue(text.layout.height <= text.height - text.paddingTop - text.paddingBottom)
+    }
+
+    @Test
+    fun `the title is whole in the smallest widget, even around the new year`() {
+        for (language in listOf("fr", "en")) for (now in listOf(NOW, "2026-12-30T11:20", "2027-01-02T11:20")) {
+            usePhone(language, fontScale = 1.3f)
+            val views = WeekWidgetViews(application, 1, inParis(now))
+            val size = SizeF(240f, 180f)
+            for (week in snapshot.weeks) {
+                val title = show(views.week(snapshot, week, size), size).findViewById<TextView>(R.id.week_widget_title)
+                assertEquals("${title.text}", 0, title.layout.getEllipsisCount(0))
+            }
+        }
+    }
+
+    /** The phone goes dark: before Android 12, the launcher only has the colors of the resources. */
+    @Test
+    fun `a declined event stays readable when the phone goes dark`() {
+        usePhone("fr")
+        val size = SizeF(380f, 420f)
+        val views = WeekWidgetViews(application, 1, inParis(NOW)).week(snapshot, richWeek, size)
+        usePhone("fr", night = true)
+        val title = show(views, size).all().filterIsInstance<TextView>().single { it.text.startsWith("Formation") }
+        assertTrue(Color.luminance(title.currentTextColor) > 0.5)
+    }
+
     /** The images of the list of widgets, "week_widget_preview", are the ones of Android 8. */
     @Test
     @Config(sdk = [26])

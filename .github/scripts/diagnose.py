@@ -2,7 +2,7 @@
 """Temporary: repeats a change of the time zone during a background refresh,
 and shows what every thread does when the alarms are not planned again.
 
-  diagnose.py <apk> <server port> <folder> <both|alone> <rounds>
+  diagnose.py <apk> <server port> <folder> <both|open> <rounds>
 """
 import random
 import sys
@@ -10,8 +10,8 @@ import time
 from datetime import timedelta
 
 from alarms_on_emulator import add_event, planned
-from emulator import (APK, APP, adb, become_root, close_app, now, open_app, prepare_phone, refresh_in_background,
-                      running, shell, sign_in, wait_for)
+from emulator import (APK, APP, adb, become_root, close_app, now, open_app, prepare_phone, put_event,
+                      refresh_in_background, running, shell, shown, sign_in, wait_for)
 
 MODE, ROUNDS = sys.argv[4], int(sys.argv[5])
 
@@ -37,9 +37,26 @@ def report():
     show('jobs', f'dumpsys jobscheduler {APP}', 200)
 
 
+def close():
+    """False when Android does not let the app go: a task is still at work."""
+    try:
+        close_app()
+        return True
+    except AssertionError:
+        return False
+
+
+def change_calendar(i):
+    """As another device would: the refresh has something to save."""
+    for n in range(10):
+        at = now() + timedelta(hours=n)
+        put_event(f'Event {i} {n}', f'DTSTART:{at:%Y%m%dT%H%M%SZ}', f'DTEND:{at + timedelta(minutes=30):%Y%m%dT%H%M%SZ}')
+
+
 prepare_phone()
 adb('install', '-g', APK)
 sign_in()
+wait_for('the calendar', lambda: shown('Open menu'), 90)
 time.sleep(8)
 become_root()
 shell('setprop log.tag.WM-WorkerWrapper DEBUG; logcat -G 8M')
@@ -48,31 +65,45 @@ close_app()
 refresh_in_background()
 utc = wait_for('the alarm is planned', lambda: planned().get('All day'), 90)
 time.sleep(10)
-failures = 0
+failures = done = 0
 for i in range(ROUNDS):
     tokyo = i % 2 == 0
     goal = utc - timedelta(hours=9) if tokyo else utc
     shell('logcat -c', check=False)
-    close_app()
-    if MODE == 'both':
-        refresh_in_background()
-        time.sleep(random.uniform(0, 2.5))
-        close_app()
+    problem = None if close() else 'NOT CLOSED'
     start = time.time()
-    shell(f"cmd alarm set-timezone {'Asia/Tokyo' if tokyo else 'UTC'}")
-    while planned().get('All day') != goal and time.time() - start < 45:
-        time.sleep(0.5)
-    works = shell("logcat -d -s WM-WorkerWrapper | grep fluttercommunity | grep -cE 'Starting|SUCCESS'", check=False).strip()
-    late = planned().get('All day') != goal
-    print(f'round {i}: {"STUCK" if late else "ok"} after {time.time() - start:.1f} s, {works} lines, {now()}', flush=True)
-    if late:
+    if not problem:
+        change_calendar(i)
+        refresh_in_background()
+        time.sleep(random.uniform(0.2, 2.5))
+        start = time.time()
+        if MODE == 'both':
+            problem = None if close() else 'NOT CLOSED'
+            shell(f"cmd alarm set-timezone {'Asia/Tokyo' if tokyo else 'UTC'}")
+            while not problem and planned().get('All day') != goal:
+                time.sleep(0.5)
+                if time.time() - start > 45:
+                    problem = 'STUCK'
+        else:
+            shell(f'am start -n {APP}/.MainActivity')
+            while not shown('Open menu'):
+                if time.time() - start > 30:
+                    problem = 'BLANK'
+                    break
+    done += 1
+    print(f'round {i}: {problem or "ok"} after {time.time() - start:.1f} s', flush=True)
+    if problem:
         failures += 1
-        report()
-        if failures == 3:
-            break
+        if failures < 3:
+            report()
+        # Start again from the time zone of the next round.
         shell(f'am force-stop {APP}')
+        if MODE == 'both':
+            shell(f"cmd alarm set-timezone {'Asia/Tokyo' if tokyo else 'UTC'}")
         open_app()
         time.sleep(15)
+        if failures == 8:
+            break
     else:
         time.sleep(4)
-print(f'{failures} stuck, {i + 1} rounds')
+print(f'RESULT: {failures} problems in {done} rounds')

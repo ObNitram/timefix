@@ -6,15 +6,47 @@ on:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: diagnose
+  cancel-in-progress: true
+env:
+  FLUTTER_VERSION: 3.47.9
 jobs:
-  loop:
-    name: Loop ${{ matrix.mode }} ${{ matrix.n }}
+  build:
+    name: Diagnose build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/flutter-sdk
+            ~/.pub-cache
+          key: flutter-${{ runner.os }}-${{ env.FLUTTER_VERSION }}-${{ hashFiles('flutter/pubspec.lock') }}
+      - run: .github/scripts/install-flutter.sh "$FLUTTER_VERSION" "$HOME/flutter-sdk"
+      - working-directory: flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-apk
+          path: flutter/build/app/outputs/flutter-apk/app-debug.apk
+  loop:
+    name: Loop ${{ matrix.apk }} ${{ matrix.mode }} ${{ matrix.n }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        mode: [both, alone]
+        apk: [old, new]
+        mode: [both, open]
         n: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +54,12 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - uses: actions/download-artifact@v4
+        if: matrix.apk == 'new'
+        with:
+          name: new-apk
+          path: apk
+      - uses: actions/download-artifact@v4
+        if: matrix.apk == 'old'
         with:
           name: timefix-debug-apk
           path: apk
@@ -46,4 +84,4 @@ jobs:
             -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
           "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
-      - run: python3 .github/scripts/diagnose.py apk/app-debug.apk 5080 screenshots ${{ matrix.mode }} 40
+      - run: python3 .github/scripts/diagnose.py apk/app-debug.apk 5080 screenshots ${{ matrix.mode }} 60

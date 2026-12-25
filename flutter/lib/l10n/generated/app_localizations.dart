@@ -2129,6 +2129,96 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Personnalisée'**
   String get colorCustom;
+
+  /// No description provided for @alarmMissed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rappel manqué'**
+  String get alarmMissed;
+
+  /// No description provided for @alarmsMissed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rappels manqués'**
+  String get alarmsMissed;
+
+  /// No description provided for @channelMissed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rappels manqués'**
+  String get channelMissed;
+
+  /// No description provided for @channelMissedDescription.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rappels dont la sonnerie s\'est arrêtée sans réponse'**
+  String get channelMissedDescription;
+
+  /// No description provided for @reminderDetailsHidden.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rappel'**
+  String get reminderDetailsHidden;
+
+  /// No description provided for @lockScreenDetails.
+  ///
+  /// In fr, this message translates to:
+  /// **'Détails sur l\'écran verrouillé'**
+  String get lockScreenDetails;
+
+  /// No description provided for @lockScreenDetailsHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Affiche le titre et le lieu de l\'événement. Sinon, seulement « Rappel » et l\'heure.'**
+  String get lockScreenDetailsHint;
+
+  /// No description provided for @backgroundRefresh.
+  ///
+  /// In fr, this message translates to:
+  /// **'Actualiser quand l\'application est fermée'**
+  String get backgroundRefresh;
+
+  /// No description provided for @backgroundRefreshHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Met à jour vos calendriers et vos rappels de temps en temps. Sinon, les changements faits sur un autre appareil arrivent à l\'ouverture de l\'application.'**
+  String get backgroundRefreshHint;
+
+  /// No description provided for @remindersBlockedBanner.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vos rappels ne peuvent pas s\'afficher : les notifications de TimeFix ne sont pas autorisées.'**
+  String get remindersBlockedBanner;
+
+  /// No description provided for @remindersFullScreenBanner.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vos alarmes ne peuvent pas s\'afficher sur l\'écran verrouillé sans votre autorisation.'**
+  String get remindersFullScreenBanner;
+
+  /// No description provided for @remindersExactBanner.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vos rappels peuvent arriver en retard sans l\'autorisation « Alarmes et rappels ».'**
+  String get remindersExactBanner;
+
+  /// No description provided for @notNow.
+  ///
+  /// In fr, this message translates to:
+  /// **'Plus tard'**
+  String get notNow;
+
+  /// No description provided for @fileWithoutEvent.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce fichier ne contient aucun événement lisible.'**
+  String get fileWithoutEvent;
+
+  /// No description provided for @fileWithSeveralEvents.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce fichier contient plusieurs événements : seul le premier est ouvert.'**
+  String get fileWithSeveralEvents;
 }
 
 class _AppLocalizationsDelegate

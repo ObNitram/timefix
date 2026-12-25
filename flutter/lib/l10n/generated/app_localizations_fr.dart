@@ -1412,4 +1412,57 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get colorCustom => 'Personnalisée';
+
+  @override
+  String get alarmMissed => 'Rappel manqué';
+
+  @override
+  String get alarmsMissed => 'Rappels manqués';
+
+  @override
+  String get channelMissed => 'Rappels manqués';
+
+  @override
+  String get channelMissedDescription =>
+      'Rappels dont la sonnerie s\'est arrêtée sans réponse';
+
+  @override
+  String get reminderDetailsHidden => 'Rappel';
+
+  @override
+  String get lockScreenDetails => 'Détails sur l\'écran verrouillé';
+
+  @override
+  String get lockScreenDetailsHint =>
+      'Affiche le titre et le lieu de l\'événement. Sinon, seulement « Rappel » et l\'heure.';
+
+  @override
+  String get backgroundRefresh => 'Actualiser quand l\'application est fermée';
+
+  @override
+  String get backgroundRefreshHint =>
+      'Met à jour vos calendriers et vos rappels de temps en temps. Sinon, les changements faits sur un autre appareil arrivent à l\'ouverture de l\'application.';
+
+  @override
+  String get remindersBlockedBanner =>
+      'Vos rappels ne peuvent pas s\'afficher : les notifications de TimeFix ne sont pas autorisées.';
+
+  @override
+  String get remindersFullScreenBanner =>
+      'Vos alarmes ne peuvent pas s\'afficher sur l\'écran verrouillé sans votre autorisation.';
+
+  @override
+  String get remindersExactBanner =>
+      'Vos rappels peuvent arriver en retard sans l\'autorisation « Alarmes et rappels ».';
+
+  @override
+  String get notNow => 'Plus tard';
+
+  @override
+  String get fileWithoutEvent =>
+      'Ce fichier ne contient aucun événement lisible.';
+
+  @override
+  String get fileWithSeveralEvents =>
+      'Ce fichier contient plusieurs événements : seul le premier est ouvert.';
 }

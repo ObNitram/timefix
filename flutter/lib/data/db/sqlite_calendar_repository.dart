@@ -24,9 +24,12 @@ class SqliteCalendarRepository implements CalendarRepository {
 
   static const _version = 4;
 
+  /// [shared]: false opens a connection of its own, which can be closed while
+  /// another isolate of the app keeps using the database.
   static Future<SqliteCalendarRepository> open({
     DatabaseFactory? factory,
     String? path,
+    bool shared = true,
   }) async {
     final f = factory ?? databaseFactory;
     final dbPath = path ?? p.join(await f.getDatabasesPath(), 'timefix.db');
@@ -34,6 +37,7 @@ class SqliteCalendarRepository implements CalendarRepository {
       dbPath,
       options: OpenDatabaseOptions(
         version: _version,
+        singleInstance: shared,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, version) async {
           await _createSchema(db);

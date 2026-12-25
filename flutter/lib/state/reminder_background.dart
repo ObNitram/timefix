@@ -1,0 +1,88 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:ui' show DartPluginRegistrant;
+
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:workmanager/workmanager.dart';
+
+import '../data/db/sqlite_calendar_repository.dart';
+import '../data/platform/device_time_zone.dart';
+import '../data/reminders/background_refresh.dart';
+import '../data/reminders/notifications_reminder_platform.dart';
+import '../data/reminders/refresh_handshake.dart';
+import '../domain/models.dart';
+import 'providers.dart';
+import 'reminder_providers.dart';
+import 'settings.dart';
+
+/// Entry point of the background tasks, in an isolate started by the system.
+@pragma('vm:entry-point')
+void backgroundRefreshDispatcher() {
+  Workmanager().executeTask((task, _) async {
+    try {
+      DartPluginRegistrant.ensureInitialized();
+      await _run(sync: task != rescheduleTask);
+    } catch (e) {
+      // Retrying sooner than the next period would only drain the battery.
+      debugPrint('Background refresh failed: $e');
+    }
+    return true;
+  });
+}
+
+/// iOS grants about 30 seconds in total.
+Duration get _syncTime => Platform.isIOS ? const Duration(seconds: 18) : const Duration(minutes: 5);
+
+Future<void> _run({required bool sync}) async {
+  // The app is running (in the background too): it owns the data and the
+  // alarms, and does the work itself.
+  if (await RefreshHandshake.ask(RefreshHandshake.app, message: sync, timeout: _syncTime * 1.2)) return;
+  final done = Completer<void>();
+  final presence = RefreshHandshake.listen(RefreshHandshake.job, (_) => done.future);
+  try {
+    tzdata.initializeTimeZones();
+    await syncDeviceTimeZone();
+    final repository = await SqliteCalendarRepository.open(shared: false);
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+      repositoryProvider.overrideWithValue(repository),
+      reminderPlatformProvider.overrideWithValue(NotificationsReminderPlatform()),
+    ]);
+    try {
+      await refreshInBackground(container, sync: sync, syncTime: _syncTime);
+    } finally {
+      container.dispose();
+      await repository.close();
+    }
+  } finally {
+    done.complete();
+    presence.close();
+  }
+}
+
+/// Syncs the accounts (at most [syncTime]) and updates the alerts.
+@visibleForTesting
+Future<void> refreshInBackground(ProviderContainer container,
+    {required bool sync, required Duration syncTime}) async {
+  if (sync) {
+    final repository = container.read(repositoryProvider);
+    final before = {for (final s in await repository.getSources()) s.id: s};
+    final report = await container
+        .read(syncServiceProvider)
+        .syncAll()
+        .then<Set<String>>((r) => r.errors.keys.toSet())
+        .timeout(syncTime, onTimeout: () => const {});
+    for (final id in report) {
+      // Android signs in to Google silently only while the app is on screen:
+      // that is not an error of the account to show in the settings.
+      final source = await repository.getSource(id);
+      if (source == null || source.type != SourceType.google) continue;
+      final error = before[id]?.lastError;
+      await repository.upsertSource(source.copyWith(lastError: error, clearError: error == null));
+    }
+  }
+  await container.read(reminderServiceProvider).reschedule();
+}

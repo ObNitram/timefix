@@ -42,6 +42,8 @@ class ReminderSettingsNotifier extends Notifier<ReminderSettings> {
   void setAutoStopMinutes(int v) => _save(state.copyWith(autoStopMinutes: v));
   void setVibrate(bool v) => _save(state.copyWith(vibrate: v));
   void setAlarmSound(String v) => _save(state.copyWith(alarmSound: v));
+  void setLockScreenDetails(bool v) => _save(state.copyWith(lockScreenDetails: v));
+  void setBackgroundRefresh(bool v) => _save(state.copyWith(backgroundRefresh: v));
 }
 
 final reminderSettingsProvider =

@@ -58,6 +58,8 @@ dependencies:
   workmanager: ^0.10.11
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.3
+  timefix_reminders:
+    path: packages/timefix_reminders
 
 dev_dependencies:
   flutter_test:

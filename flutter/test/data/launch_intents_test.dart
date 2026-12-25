@@ -1,0 +1,132 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:timefix/data/platform/launch_intents.dart';
+import 'package:timefix/domain/proposed_event.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
+
+void main() {
+  setUp(() {
+    tzdata.initializeTimeZones();
+    addTearDown(tzdata.initializeTimeZones);
+  });
+
+  ProposedEvent insert(Map<String, Object?> extras) =>
+      parseLaunchRequest({'kind': 'insert', ...extras})!.draft!;
+
+  int ms(DateTime d) => d.millisecondsSinceEpoch;
+
+  LaunchRequest ics(List<String> lines) => parseLaunchRequest({
+        'kind': 'ics',
+        'text': ['BEGIN:VCALENDAR', 'VERSION:2.0', ...lines, 'END:VCALENDAR'].join('\r\n'),
+      })!;
+
+  test('the shortcut of the launcher opens an empty event', () {
+    final e = insert({});
+    expect((e.title, e.location, e.description, e.start, e.end, e.allDay, e.rrule),
+        ('', '', '', null, null, false, null));
+  });
+
+  test('fields given by another app', () {
+    final e = insert({
+      'title': ' Dîner ',
+      'eventLocation': 'Chez Paul',
+      'description': 'Table pour 4',
+      'beginTime': ms(DateTime(2026, 11, 20, 19, 30)),
+      'endTime': ms(DateTime(2026, 11, 20, 22)),
+      'allDay': false,
+      'rrule': 'FREQ=WEEKLY;BYDAY=FR',
+    });
+    expect((e.title, e.location, e.description), ('Dîner', 'Chez Paul', 'Table pour 4'));
+    expect((e.start, e.end), (DateTime(2026, 11, 20, 19, 30), DateTime(2026, 11, 20, 22)));
+    expect(e.rrule, 'FREQ=WEEKLY;BYDAY=FR');
+  });
+
+  test('all-day events: midnight UTC as documented, or local midnight as often sent', () {
+    var e = insert({
+      'allDay': true,
+      'beginTime': ms(DateTime.utc(2026, 11, 20)),
+      'endTime': ms(DateTime.utc(2026, 11, 22)),
+    });
+    expect((e.allDay, e.start, e.end), (true, DateTime(2026, 11, 20), DateTime(2026, 11, 22)));
+    e = insert({'allDay': true, 'beginTime': ms(DateTime(2026, 11, 20, 0, 0, 1))});
+    expect((e.start, e.end), (DateTime(2026, 11, 20), DateTime(2026, 11, 21)));
+    e = insert({
+      'allDay': true,
+      'beginTime': ms(DateTime(2026, 11, 20, 10, 0, 1)),
+      'endTime': ms(DateTime(2026, 11, 21, 12, 0, 1)),
+    });
+    expect((e.start, e.end), (DateTime(2026, 11, 20), DateTime(2026, 11, 22)));
+  });
+
+  test('values that make no sense are left out', () {
+    final begin = ms(DateTime(2026, 11, 20, 19));
+    var e = insert({'beginTime': begin, 'endTime': begin - 1000});
+    expect((e.start, e.end), (DateTime(2026, 11, 20, 19), null));
+    for (final bad in <Object?>['demain', -9223372036854775808, 9223372036854775807, ms(DateTime(1900)), ms(DateTime(9999))]) {
+      e = insert({'beginTime': bad, 'endTime': begin});
+      expect((e.start, e.end), (null, null), reason: '$bad');
+    }
+    for (final rule in ['tous les lundis', 'FREQ=NEVER', '', 'FREQ=DAILY;${'X' * 600}', 12]) {
+      expect(insert({'rrule': rule}).rrule, isNull, reason: '$rule');
+    }
+    expect(insert({'rrule': 'RRULE:FREQ=DAILY;UNTIL=20261231T000000Z'}).rrule, 'FREQ=DAILY;UNTIL=20261231T000000Z');
+    e = insert({'title': 'x' * 5000, 'description': 'y' * 100000, 'eventLocation': 42});
+    expect((e.title.length, e.description.length, e.location), (1000, 20000, ''));
+    expect(parseLaunchRequest({'kind': 'other'}), isNull);
+  });
+
+  test('an .ics file opens its first event', () {
+    final request = ics([
+      'BEGIN:VEVENT', 'UID:1', 'SUMMARY:Vol AF 1234', 'LOCATION:Orly', 'DESCRIPTION:Porte 12\\nBagages',
+      'DTSTART:20261120T083000Z', 'DTEND:20261120T100000Z', 'END:VEVENT',
+    ]);
+    final e = request.draft!;
+    expect((e.title, e.location, e.description), ('Vol AF 1234', 'Orly', 'Porte 12\nBagages'));
+    expect((e.start!.toUtc(), e.end!.toUtc()), (DateTime.utc(2026, 11, 20, 8, 30), DateTime.utc(2026, 11, 20, 10)));
+    expect(e.start!.isUtc, isFalse, reason: 'the editor works in local time');
+    expect(request.severalEvents, isFalse);
+  });
+
+  test('all-day, recurring and several events in a file', () {
+    final request = ics([
+      'BEGIN:VEVENT', 'UID:1', 'SUMMARY:Marché', 'DTSTART;VALUE=DATE:20261120', 'DTEND;VALUE=DATE:20261121',
+      'RRULE:FREQ=WEEKLY', 'END:VEVENT',
+      'BEGIN:VEVENT', 'UID:2', 'SUMMARY:Autre', 'DTSTART:20261121T100000Z', 'END:VEVENT',
+    ]);
+    final e = request.draft!;
+    expect((e.title, e.allDay, e.start, e.end, e.rrule),
+        ('Marché', true, DateTime(2026, 11, 20), DateTime(2026, 11, 21), 'FREQ=WEEKLY'));
+    expect(request.severalEvents, isTrue);
+  });
+
+  test('files without a readable event', () {
+    for (final text in ['<html></html>', '', null]) {
+      final request = parseLaunchRequest({'kind': 'ics', 'text': text})!;
+      expect((request.draft, request.severalEvents), (null, false), reason: '$text');
+    }
+    expect(ics(const []).draft, isNull);
+  });
+
+  test('requests are received at launch and while the app runs', () async {
+    final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    const channel = MethodChannel('timefix/launch');
+    messenger.setMockMethodCallHandler(channel, (call) async => {'kind': 'insert', 'title': 'Au lancement'});
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final titles = <String?>[];
+    final intents = LaunchIntents();
+    addTearDown(intents.dispose);
+    await intents.listen((r) => titles.add(r.draft?.title));
+    await messenger.handlePlatformMessage(channel.name,
+        channel.codec.encodeMethodCall(const MethodCall('open', {'kind': 'insert', 'title': 'Ensuite'})), (_) {});
+    expect(titles, ['Au lancement', 'Ensuite']);
+  });
+
+  test('without native side (iOS), nothing happens', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final intents = LaunchIntents();
+    addTearDown(intents.dispose);
+    await intents.listen((_) => fail('no request'));
+    expect(tz.local.name, isNotEmpty);
+  });
+}

@@ -40,6 +40,16 @@ int stableNotificationId(String key) {
   return (hash & 0x7FFFFFFF) | 0x1000;
 }
 
+/// Id of the alert [id] once snoozed: distinct from the planned alerts, which
+/// are tracked separately.
+int snoozedAlertId(int id) => stableNotificationId('snooze:$id');
+
+/// Reminders of [e] that alert on this device. The calendar's reminders of a
+/// declined invitation are dropped, like Google Calendar does; a reminder the
+/// user added on this device only is kept.
+List<Reminder> alertingReminders(CalendarEvent e, Map<String, List<Reminder>> local) =>
+    e.isDeclined ? Reminder.normalize(deviceReminders(e, local)) : effectiveReminders(e, local);
+
 /// Computes the alerts firing in `(now, until]`, earliest first, keeping at
 /// most [maxCount] (iOS only keeps 64 pending notifications per app).
 List<PlannedReminder> planReminders({
@@ -52,7 +62,7 @@ List<PlannedReminder> planReminders({
   final planned = <PlannedReminder>[];
   final seen = <String>{};
   for (final o in occurrences) {
-    for (final r in effectiveReminders(o.event, localReminders)) {
+    for (final r in alertingReminders(o.event, localReminders)) {
       final p = PlannedReminder(occurrence: o, reminder: r);
       if (!p.fireAt.isAfter(now) || p.fireAt.isAfter(until)) continue;
       if (seen.add(p.key)) planned.add(p);
@@ -64,4 +74,23 @@ List<PlannedReminder> planReminders({
     return c != 0 ? c : b.type.index.compareTo(a.type.index);
   });
   return maxCount == null || planned.length <= maxCount ? planned : planned.sublist(0, maxCount);
+}
+
+/// Reminders of timed events still to come whose time passed less than
+/// [within] ago: an event created or received too late for its reminder.
+List<PlannedReminder> overdueReminders({
+  required Iterable<EventOccurrence> occurrences,
+  required Map<String, List<Reminder>> localReminders,
+  required DateTime now,
+  required Duration within,
+}) {
+  final oldest = now.subtract(within);
+  return [
+    for (final o in occurrences)
+      if (!o.allDay && o.start.isAfter(now))
+        for (final r in alertingReminders(o.event, localReminders))
+          if (PlannedReminder(occurrence: o, reminder: r) case final p
+              when !p.fireAt.isAfter(now) && p.fireAt.isAfter(oldest))
+            p,
+  ];
 }

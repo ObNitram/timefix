@@ -248,6 +248,9 @@ RecurrencePreset presetForRrule(String? rule, [DateTime? start]) {
       RecurrencePreset.weekdays,
     'WEEKLY' => RecurrencePreset.weekly,
     'MONTHLY' => RecurrencePreset.monthly,
+    // A day without its month: that day of every month.
+    'YEARLY' when p.parts.containsKey('BYMONTHDAY') && !p.parts.containsKey('BYMONTH') =>
+      RecurrencePreset.custom,
     'YEARLY' => RecurrencePreset.yearly,
     _ => RecurrencePreset.custom,
   };

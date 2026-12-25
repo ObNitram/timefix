@@ -3,16 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'data/platform/device_time_zone.dart';
+import 'data/platform/launch_intents.dart';
+import 'data/reminders/refresh_handshake.dart';
 import 'data/reminders/reminder_platform.dart';
 import 'data/reminders/reminder_service.dart';
 import 'domain/models.dart';
 import 'domain/reminders.dart';
 import 'l10n/generated/app_localizations.dart';
+import 'state/clock.dart';
 import 'state/providers.dart';
 import 'state/reminder_providers.dart';
 import 'state/reminder_settings.dart';
 import 'state/settings.dart';
 import 'ui/event/event_details_screen.dart';
+import 'ui/event/event_editor_screen.dart';
 import 'ui/home/home_screen.dart';
 import 'ui/onboarding/start_screen.dart';
 import 'ui/reminders/alarm_ring_screen.dart';
@@ -62,9 +67,15 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   Timer? _rescheduleDebounce;
   Timer? _foregroundRing;
   ReminderService? _service;
+  late final RefreshHandshake _presence;
+  final _launchIntents = LaunchIntents();
 
   /// Alerts whose ringing screen is open (several can be stacked).
   final Set<int> _ringingIds = {};
+
+  /// Alarms already answered, should the system still report them.
+  final Set<String> _answered = {};
+  (String, DateTime)? _lastResponse;
   bool _ringLaunchedByAlert = false;
   bool _ringOpenedEvent = false;
 
@@ -72,11 +83,19 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // While the app runs, the background refresh asks it to do the work.
+    _presence = RefreshHandshake.listen(RefreshHandshake.app, (sync) async {
+      if (!mounted) return;
+      if (sync == true) await ref.read(syncControllerProvider.notifier).syncAll();
+      await ref.read(reminderServiceProvider).reschedule();
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _presence.close();
+    _launchIntents.dispose();
     _service?.upcomingRingingListenable.removeListener(_onUpcomingRingingChanged);
     _rescheduleDebounce?.cancel();
     _foregroundRing?.cancel();
@@ -94,14 +113,15 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   }
 
   /// While the app is open, shows the ringing screen when the next
-  /// full-screen / alarm reminder fires.
+  /// full-screen / alarm reminders fire (several may fire together).
   void _armForegroundRing() {
     _foregroundRing?.cancel();
-    final now = DateTime.now();
-    final next =
-        ref.read(reminderServiceProvider).upcomingRinging.where((a) => a.fireAt.isAfter(now)).firstOrNull;
-    if (next == null) return;
-    final delay = next.fireAt.difference(now);
+    final now = ref.read(clockProvider)();
+    final upcoming = ref.read(reminderServiceProvider).upcomingRinging.where((a) => a.fireAt.isAfter(now));
+    if (upcoming.isEmpty) return;
+    final at = upcoming.first.fireAt;
+    final next = upcoming.where((a) => a.fireAt == at).toList();
+    final delay = at.difference(now);
     // Far away: look again later (the app may stay open, as a wall calendar).
     if (delay > const Duration(hours: 12)) {
       _foregroundRing = Timer(const Duration(hours: 12), _armForegroundRing);
@@ -109,7 +129,10 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     }
     _foregroundRing = Timer(delay, () {
       if (!mounted) return;
-      _showRingScreen(next, launchedByAlert: false);
+      // The first one ends up on top.
+      for (final alert in next.reversed) {
+        _showRingScreen(alert, launchedByAlert: false);
+      }
       // Let the system notification appear first, then look further.
       Timer(const Duration(seconds: 2), () {
         if (mounted) _scheduleReminders();
@@ -121,42 +144,81 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     _rescheduleDebounce?.cancel();
     _rescheduleDebounce = Timer(const Duration(milliseconds: 800), () async {
       if (!mounted) return;
+      await _waitForBackgroundRefresh();
+      if (!mounted) return;
       // The foreground ring is armed again when the upcoming alerts change.
       await ref.read(reminderServiceProvider).reschedule();
     });
+  }
+
+  /// A background refresh was at work when the app opened: lets it finish
+  /// rather than doing the same at the same time, then shows its result.
+  Future<void> _waitForBackgroundRefresh() async {
+    final worked =
+        await RefreshHandshake.ask(RefreshHandshake.job, timeout: const Duration(seconds: 45));
+    if (worked && mounted) ref.read(dataRevisionProvider.notifier).bump();
   }
 
   Future<void> _startReminders() async {
     final platform = ref.read(reminderPlatformProvider);
     await platform.initialize(texts: ReminderService.texts(), onResponse: _onReminderResponse);
     final launch = await platform.takeLaunchResponse();
-    if (launch != null) _onReminderResponse(launch, launchedByAlert: true);
+    if (launch != null) await _onReminderResponse(launch, launchedByAlert: true);
+    await _showRingingAlarms();
+    await _waitForBackgroundRefresh();
+    if (!mounted) return;
     await ref.read(reminderServiceProvider).reschedule();
   }
 
   Future<void> _onReminderResponse(ReminderResponse response, {bool? launchedByAlert}) async {
     // Opened from the lock screen / another app: go back there afterwards.
     final background = launchedByAlert ?? !_isForeground(WidgetsBinding.instance.lifecycleState);
+    if (_isRepeated(response)) return;
     final service = ref.read(reminderServiceProvider);
-    final alert = response.alert;
-    // On Android any app can send the launch intent with a made-up payload:
-    // act only on alerts this app scheduled or that are really displayed.
-    if (!await service.isKnownAlert(alert.id) &&
-        await ref.read(reminderPlatformProvider).isRinging(alert.id) != true) {
-      return;
-    }
+    final alert = await service.verify(response.alert);
+    if (alert == null || !mounted) return;
     switch (response.action) {
       case ReminderAction.stop:
         await service.stop(alert);
       case ReminderAction.snooze:
         await service.snooze(alert);
       case ReminderAction.open:
-        if (alert.type == ReminderType.push) {
+        // A notification opened long after it fired has nothing to stop.
+        final rings = alert.type != ReminderType.push &&
+            (service.isRecent(alert) ||
+                alert.type == ReminderType.alarm &&
+                    await ref.read(reminderPlatformProvider).isRinging(alert.id) == true);
+        if (rings) {
+          _showRingScreen(alert, launchedByAlert: background);
+        } else {
           await service.stop(alert);
           await _openEvent(alert);
-        } else {
-          _showRingScreen(alert, launchedByAlert: background);
         }
+    }
+  }
+
+  static String _ringKey(ReminderAlert a) => '${a.id}@${a.fireAt.millisecondsSinceEpoch}';
+
+  /// The response that launched the app may be delivered twice: as the launch
+  /// response and by the callback.
+  bool _isRepeated(ReminderResponse response) {
+    final key = '${_ringKey(response.alert)} ${response.action.name}';
+    final now = DateTime.now();
+    final last = _lastResponse;
+    _lastResponse = (key, now);
+    return last != null && last.$1 == key && now.difference(last.$2) < const Duration(seconds: 2);
+  }
+
+  /// Opens the ringing screen of the alarms that ring without one: several
+  /// went off together on a locked phone, or the app was opened from its icon.
+  Future<void> _showRingingAlarms() async {
+    if (!mounted) return;
+    final ringing = await ref.read(reminderPlatformProvider).ringingAlerts();
+    if (!mounted) return;
+    if (ringing.isEmpty) _answered.clear();
+    for (final alert in ringing.reversed) {
+      if (_ringingIds.contains(alert.id) || _answered.contains(_ringKey(alert))) continue;
+      _showRingScreen(alert, launchedByAlert: false);
     }
   }
 
@@ -164,18 +226,17 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     final navigator = appNavigatorKey.currentState;
     final platform = ref.read(reminderPlatformProvider);
     if (navigator == null) return;
+    if (launchedByAlert) _ringLaunchedByAlert = true;
     if (_ringingIds.contains(alert.id)) {
       // Already displayed (opened in the app, then the notification tapped).
       platform.enterRing();
       return;
     }
     _ringingIds.add(alert.id);
-    if (launchedByAlert) _ringLaunchedByAlert = true;
     final settings = ref.read(reminderSettingsProvider);
     final service = ref.read(reminderServiceProvider);
     navigator
-        .push(MaterialPageRoute<String>(
-          fullscreenDialog: true,
+        .push(AlarmRingRoute(
           builder: (_) => AlarmRingScreen(
             reminder: RingingReminder(
               notificationId: alert.id,
@@ -191,15 +252,28 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
             autoStop: Duration(minutes: settings.autoStopMinutes),
             onStop: () => service.stop(alert),
             onSnooze: () => service.snooze(alert),
-            onOpenEvent: alert.eventId == 'test' ? null : () => _openEvent(alert),
+            // A full-screen reminder just stays in the notification shade.
+            onUnanswered: alert.type == ReminderType.alarm ? () => service.expire(alert) : null,
+            onOpenEvent: alert.eventId == 'test'
+                ? null
+                : () async {
+                    await _openEvent(alert);
+                    await _showRingingAlarms();
+                  },
             isStillRinging:
                 alert.type == ReminderType.alarm ? () => platform.isRinging(alert.id) : null,
+            isLocked: settings.lockScreenDetails ? null : platform.isDeviceLocked,
             onShown: platform.enterRing,
           ),
         ))
-        .then((result) {
+        .then((result) async {
       _ringingIds.remove(alert.id);
-      if (result == AlarmRingScreen.openedEvent) _ringOpenedEvent = true;
+      _answered.add(_ringKey(alert));
+      if (result == AlarmRingScreen.openedEvent) {
+        _ringOpenedEvent = true;
+      } else if (_ringingIds.isEmpty) {
+        await _showRingingAlarms();
+      }
       if (_ringingIds.isNotEmpty) return;
       // Back to the lock screen / previous app, unless the user went on to
       // the event.
@@ -208,6 +282,24 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
       _ringOpenedEvent = false;
       platform.leaveRing(background: background);
     });
+  }
+
+  /// Opens the editor for an event proposed by another app or a file.
+  void _openLaunchRequest(LaunchRequest request) {
+    final navigator = appNavigatorKey.currentState;
+    if (navigator == null) return;
+    final l10n = AppLocalizations.of(navigator.context);
+    final draft = request.draft;
+    if (draft != null) {
+      navigator.push(MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => EventEditorScreen(draft: draft),
+      ));
+    }
+    if (draft == null || request.severalEvents) {
+      ScaffoldMessenger.of(navigator.context).showSnackBar(
+          SnackBar(content: Text(draft == null ? l10n.fileWithoutEvent : l10n.fileWithSeveralEvents)));
+    }
   }
 
   Future<void> _openEvent(ReminderAlert alert) async {
@@ -233,6 +325,8 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     // Any change to events, calendars or reminder settings reschedules alerts.
     ref.listenManual(dataRevisionProvider, (_, _) => _scheduleReminders());
     ref.listenManual(reminderSettingsProvider, (_, _) => _scheduleReminders());
+    ref.listenManual(reminderSettingsProvider.select((s) => s.backgroundRefresh),
+        (_, enabled) => ref.read(backgroundRefreshProvider).setEnabled(enabled), fireImmediately: true);
     final service = ref.read(reminderServiceProvider);
     service.upcomingRingingListenable.addListener(_onUpcomingRingingChanged);
     _service = service;
@@ -243,6 +337,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
         await ref.read(syncServiceProvider).ensureLocalCalendar(name);
         ref.read(dataRevisionProvider.notifier).bump();
       }
+      unawaited(_launchIntents.listen(_openLaunchRequest));
       await _startReminders();
       if (widget.syncOnStart) {
         await ref.read(syncControllerProvider.notifier).syncAll();
@@ -252,12 +347,23 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Refresh remote calendars when the app comes back to the foreground.
     if (state == AppLifecycleState.paused) _foregroundRing?.cancel();
-    if (state == AppLifecycleState.resumed) {
-      _scheduleReminders();
-      if (widget.syncOnStart) ref.read(syncControllerProvider.notifier).syncAll();
-    }
+    if (state == AppLifecycleState.resumed) _onResumed();
+  }
+
+  /// Back in the foreground: the phone may have changed time zone or
+  /// permissions, and remote calendars their events.
+  Future<void> _onResumed() async {
+    ref.invalidate(reminderPermissionsProvider);
+    final moved = await syncDeviceTimeZone();
+    if (!mounted) return;
+    if (moved) ref.read(dataRevisionProvider.notifier).bump();
+    await _showRingingAlarms();
+    if (!mounted) return;
+    _scheduleReminders();
+    if (!widget.syncOnStart) return;
+    await _waitForBackgroundRefresh();
+    if (mounted) await ref.read(syncControllerProvider.notifier).syncAll();
   }
 
   @override

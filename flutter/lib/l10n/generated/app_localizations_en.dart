@@ -1397,4 +1397,56 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get colorCustom => 'Custom';
+
+  @override
+  String get alarmMissed => 'Missed reminder';
+
+  @override
+  String get alarmsMissed => 'Missed reminders';
+
+  @override
+  String get channelMissed => 'Missed reminders';
+
+  @override
+  String get channelMissedDescription =>
+      'Reminders that stopped ringing without an answer';
+
+  @override
+  String get reminderDetailsHidden => 'Reminder';
+
+  @override
+  String get lockScreenDetails => 'Details on the lock screen';
+
+  @override
+  String get lockScreenDetailsHint =>
+      'Shows the event\'s title and location. Otherwise, only \"Reminder\" and the time.';
+
+  @override
+  String get backgroundRefresh => 'Refresh while the app is closed';
+
+  @override
+  String get backgroundRefreshHint =>
+      'Updates your calendars and reminders from time to time. Otherwise, changes made on another device arrive when you open the app.';
+
+  @override
+  String get remindersBlockedBanner =>
+      'Your reminders cannot be shown: TimeFix is not allowed to send notifications.';
+
+  @override
+  String get remindersFullScreenBanner =>
+      'Your alarms cannot be shown on the lock screen without your permission.';
+
+  @override
+  String get remindersExactBanner =>
+      'Your reminders may arrive late without the \"Alarms & reminders\" permission.';
+
+  @override
+  String get notNow => 'Not now';
+
+  @override
+  String get fileWithoutEvent => 'This file contains no readable event.';
+
+  @override
+  String get fileWithSeveralEvents =>
+      'This file contains several events: only the first one is opened.';
 }

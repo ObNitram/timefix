@@ -18,6 +18,14 @@
 	</dict>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>TimeFix fait sonner vos rappels « Alarme » comme un réveil. / TimeFix rings your “Alarm” reminders like an alarm clock.</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.obnitram.timefix.refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>TimeFix</string>
 	<key>CFBundleExecutable</key>

@@ -6,6 +6,7 @@ import '../../state/providers.dart';
 import '../../state/settings.dart';
 import '../format.dart';
 import '../navigation.dart';
+import '../reminders/reminder_permission_banner.dart';
 import '../search/search_screen.dart';
 import '../views/month/month_view.dart';
 import '../views/schedule/schedule_view.dart';
@@ -127,6 +128,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   )
                 : const SizedBox(width: double.infinity),
           ),
+          const ReminderPermissionBanner(),
           Expanded(child: view),
         ],
       ),

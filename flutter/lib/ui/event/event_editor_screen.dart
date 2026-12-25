@@ -2,10 +2,13 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/date_utils.dart';
 import '../../data/caldav/caldav_client.dart' show CalDavConflictException;
 import '../../data/event_service.dart';
 import '../../domain/models.dart';
+import '../../domain/proposed_event.dart';
 import '../../domain/recurrence.dart';
+import '../../domain/recurrence_form.dart';
 import '../../domain/reminders.dart';
 import '../../domain/wall_clock.dart';
 import '../../state/clock.dart';
@@ -36,6 +39,7 @@ class EventEditorScreen extends ConsumerStatefulWidget {
     this.initialStart,
     this.initialEnd,
     this.initialAllDay = false,
+    this.draft,
   });
 
   final EventOccurrence? occurrence;
@@ -45,6 +49,9 @@ class EventEditorScreen extends ConsumerStatefulWidget {
   /// the usual duration, or one day.
   final DateTime? initialEnd;
   final bool initialAllDay;
+
+  /// Content of a new event asked by another app or read from a file.
+  final ProposedEvent? draft;
 
   @override
   ConsumerState<EventEditorScreen> createState() => _EventEditorScreenState();
@@ -110,20 +117,34 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       _loadDeviceReminders(o.event);
       _loadSeriesRule(o.event);
     } else {
-      final now = ref.read(clockProvider)();
-      _open(EventDraft(
-        times: EventTimes.starting(
-          widget.initialStart ?? DateTime(now.year, now.month, now.day, now.hour + 1),
-          end: widget.initialEnd,
-          allDay: widget.initialAllDay,
-          durationMinutes: ref.read(settingsProvider).defaultDurationMinutes,
-        ),
-        reminders: ref.read(reminderSettingsProvider).defaultsFor(allDay: widget.initialAllDay),
-      ));
+      _open(_newDraft());
     }
     for (final c in [_title, _location, _description]) {
       c.addListener(_onTextChanged);
     }
+  }
+
+  EventDraft _newDraft() {
+    final now = ref.read(clockProvider)();
+    final proposed = widget.draft;
+    final allDay = proposed?.allDay ?? widget.initialAllDay;
+    final end = proposed?.end;
+    final draft = EventDraft(
+      title: proposed?.title ?? '',
+      location: proposed?.location ?? '',
+      description: proposed?.description ?? '',
+      times: EventTimes.starting(
+        proposed?.start ?? widget.initialStart ?? DateTime(now.year, now.month, now.day, now.hour + 1),
+        end: end == null ? widget.initialEnd : (allDay ? addDays(end, -1) : end),
+        allDay: allDay,
+        durationMinutes: ref.read(settingsProvider).defaultDurationMinutes,
+      ),
+      reminders: ref.read(reminderSettingsProvider).defaultsFor(allDay: allDay),
+    );
+    final rule = proposed?.rrule;
+    if (rule == null) return draft;
+    return draft.withRule(ruleWithSameLastDay(rule,
+        oldStart: draft.times.start, oldAllDay: allDay, allDay: true));
   }
 
   @override

@@ -15,6 +15,8 @@ class ReminderSettings {
     this.autoStopMinutes = 5,
     this.vibrate = true,
     this.alarmSound = 'system',
+    this.lockScreenDetails = true,
+    this.backgroundRefresh = true,
   });
 
   /// User presets offered in the editor (in addition to the built-in delays).
@@ -29,6 +31,12 @@ class ReminderSettings {
   final int autoStopMinutes;
   final bool vibrate;
   final String alarmSound;
+
+  /// Whether title and location of the event may be read on the lock screen.
+  final bool lockScreenDetails;
+
+  /// Whether calendars are synced and alerts updated while the app is closed.
+  final bool backgroundRefresh;
 
   static const defaults = ReminderSettings(
     presets: [
@@ -54,6 +62,8 @@ class ReminderSettings {
     int? autoStopMinutes,
     bool? vibrate,
     String? alarmSound,
+    bool? lockScreenDetails,
+    bool? backgroundRefresh,
   }) =>
       ReminderSettings(
         presets: presets ?? this.presets,
@@ -63,6 +73,8 @@ class ReminderSettings {
         autoStopMinutes: autoStopMinutes ?? this.autoStopMinutes,
         vibrate: vibrate ?? this.vibrate,
         alarmSound: alarmSound ?? this.alarmSound,
+        lockScreenDetails: lockScreenDetails ?? this.lockScreenDetails,
+        backgroundRefresh: backgroundRefresh ?? this.backgroundRefresh,
       );
 
   Map<String, Object> toJson() => {
@@ -73,6 +85,8 @@ class ReminderSettings {
         'autoStopMinutes': autoStopMinutes,
         'vibrate': vibrate,
         'alarmSound': alarmSound,
+        'lockScreenDetails': lockScreenDetails,
+        'backgroundRefresh': backgroundRefresh,
       };
 
   static ReminderSettings fromJson(String? json) {
@@ -87,6 +101,8 @@ class ReminderSettings {
         autoStopMinutes: (m['autoStopMinutes'] as num?)?.toInt() ?? 5,
         vibrate: m['vibrate'] as bool? ?? true,
         alarmSound: alarmSoundIds.contains(m['alarmSound']) ? m['alarmSound'] as String : 'system',
+        lockScreenDetails: m['lockScreenDetails'] as bool? ?? true,
+        backgroundRefresh: m['backgroundRefresh'] as bool? ?? true,
       );
     } catch (_) {
       return defaults;

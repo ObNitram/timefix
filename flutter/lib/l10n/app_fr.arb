@@ -823,5 +823,20 @@
   "colorAmethyst": "Améthyste",
   "colorCocoa": "Cacao",
   "colorBirch": "Bouleau",
-  "colorCustom": "Personnalisée"
+  "colorCustom": "Personnalisée",
+  "alarmMissed": "Rappel manqué",
+  "alarmsMissed": "Rappels manqués",
+  "channelMissed": "Rappels manqués",
+  "channelMissedDescription": "Rappels dont la sonnerie s'est arrêtée sans réponse",
+  "reminderDetailsHidden": "Rappel",
+  "lockScreenDetails": "Détails sur l'écran verrouillé",
+  "lockScreenDetailsHint": "Affiche le titre et le lieu de l'événement. Sinon, seulement « Rappel » et l'heure.",
+  "backgroundRefresh": "Actualiser quand l'application est fermée",
+  "backgroundRefreshHint": "Met à jour vos calendriers et vos rappels de temps en temps. Sinon, les changements faits sur un autre appareil arrivent à l'ouverture de l'application.",
+  "remindersBlockedBanner": "Vos rappels ne peuvent pas s'afficher : les notifications de TimeFix ne sont pas autorisées.",
+  "remindersFullScreenBanner": "Vos alarmes ne peuvent pas s'afficher sur l'écran verrouillé sans votre autorisation.",
+  "remindersExactBanner": "Vos rappels peuvent arriver en retard sans l'autorisation « Alarmes et rappels ».",
+  "notNow": "Plus tard",
+  "fileWithoutEvent": "Ce fichier ne contient aucun événement lisible.",
+  "fileWithSeveralEvents": "Ce fichier contient plusieurs événements : seul le premier est ouvert."
 }

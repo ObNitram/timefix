@@ -13,8 +13,9 @@ Clone de l'application mobile Google Calendar, pour Android et iOS.
 | **Recherche** | Titre, lieu et description ; aujourd'hui et les prochains événements d'abord (prochaine date des séries), les passés ensuite |
 | **Comptes** | Serveur **TimeFix** ou autre serveur **CalDAV** compatible (testé avec TimeFix) en lecture + écriture · compte **Google** en lecture + écriture · liens **iCal** (`https://`, `webcal://`) en lecture seule · calendriers gardés **sur l'appareil** |
 | **Premier lancement** | « Me connecter à mon serveur TimeFix » ou « Utiliser sans compte » |
-| **Synchro** | Au démarrage, au retour au premier plan, et via « Actualiser ». Sans connexion, les changements des calendriers CalDAV sont gardés sur l'appareil puis envoyés |
+| **Synchro** | Au démarrage, au retour au premier plan, via « Actualiser », et de temps en temps quand l'app est fermée. Sans connexion, les changements des calendriers CalDAV sont gardés sur l'appareil puis envoyés |
 | **Rappels** | Trois types : **notification**, **plein écran**, **alarme** (sonne comme un réveil, Arrêter / Répéter). Délais intégrés + **presets perso**, rappels par défaut (événements / journée entière), réglages de l'alarme (sonnerie, répétition, arrêt automatique, vibration) |
+| **Autres apps** (Android) | « Ajouter à l'agenda » et fichiers `.ics` ouverts dans l'éditeur prérempli (rien n'est enregistré sans validation), raccourci « Nouvel événement » sur l'icône, icône à thème |
 | **Paramètres** | Calendrier et durée par défaut, premier jour de la semaine, événements refusés, thème clair / sombre, couleurs du fond d'écran (Android 12+), version et licences. Français ou anglais et format de l'heure suivent le téléphone |
 
 ## Démarrage
@@ -39,6 +40,8 @@ lib/
 │   ├── google/      API Google Calendar (google_sign_in + googleapis)
 │   ├── caldav/      client CalDAV et écriture des événements (ETags, RECURRENCE-ID)
 │   ├── sync/        import / synchronisation des sources
+│   ├── reminders/   programmation des rappels, actualisation en arrière-plan
+│   ├── platform/    événements proposés par d'autres apps, fuseau du téléphone
 │   └── event_service.dart   création / modification / suppression (appareil, Google ou CalDAV)
 ├── state/           providers Riverpod (données, paramètres, navigation, synchro)
 ├── ui/
@@ -53,6 +56,8 @@ lib/
 │   ├── widgets/     éléments communs, bandeau de synchronisation
 │   └── errors.dart  messages d'erreur
 └── l10n/            traductions (app_fr.arb, app_en.arb) + code généré
+packages/
+└── timefix_reminders/   alarmes Android (Kotlin) : service qui sonne sans l'app
 ```
 
 Principes :
@@ -137,7 +142,7 @@ Chaque événement peut avoir plusieurs rappels. Un rappel = un délai + un type
 |---|---|---|
 | Notification | Notification (canal « Rappels ») | Notification |
 | Plein écran | Notification plein écran par-dessus l'écran verrouillé, écran TimeFix avec Fermer / Répéter | Notification **urgente** (Time Sensitive, passe les modes Concentration) : Apple n'autorise pas le plein écran |
-| Alarme | Alarme exacte : sonnerie d'alarme en boucle + vibration jusqu'à **Arrêter**, **Répéter** (snooze), arrêt automatique ; écran de sonnerie plein écran | iOS 26+ : vraie alarme **AlarmKit** (comme l'app Horloge) ; avant iOS 26 : notification urgente avec une sonnerie de 28 s |
+| Alarme | Alarme exacte : sonnerie en boucle + vibration jusqu'à **Arrêter**, **Répéter** (snooze) ou l'arrêt automatique, jouées par un service au premier plan même si l'app est fermée ; écran de sonnerie plein écran | iOS 26+ : vraie alarme **AlarmKit** (comme l'app Horloge) ; avant iOS 26 : notification urgente avec une sonnerie de 28 s |
 
 * **Presets** : délais intégrés (comme Google Agenda) + presets perso créés dans
   Paramètres → Rappels (nom facultatif, délai, type, journée entière ou non).
@@ -153,15 +158,29 @@ Chaque événement peut avoir plusieurs rappels. Un rappel = un délai + un type
 * **Planification** : les rappels des 5 prochaines semaines (Android) ou 3
   semaines (iOS, au plus 60 car iOS n'en garde que 64) sont programmés dans le
   système, et recalculés à chaque ouverture de l'app, retour au premier plan,
-  modification ou synchro. Seuls les rappels modifiés sont reprogrammés ; tout
-  est reprogrammé si les alarmes ont disparu (arrêt forcé, restauration) ou si
-  une autorisation a changé.
+  modification, synchro ou changement de fuseau horaire. Seuls les rappels
+  modifiés sont reprogrammés ; tout est reprogrammé si les alarmes ont disparu
+  (arrêt forcé, restauration) ou si une autorisation a changé. Les événements
+  refusés ne sonnent pas ; ceux qui ont commencé sonnent jusqu'à leur dernier
+  rappel.
+* **Actualisation en arrière-plan** : environ toutes les 30 minutes sur Android
+  (WorkManager, avec du réseau), quand le système le veut bien sur iOS
+  (`BGTaskScheduler`), les calendriers sont synchronisés et les rappels
+  recalculés sans ouvrir l'app. Se désactive dans Paramètres → Rappels.
+* **Plusieurs alarmes en même temps** : une seule sonnerie, les écrans se
+  suivent, chaque alarme s'arrête ou se répète séparément.
+* **Rappels manqués** (Android) : une alarme restée sans réponse, ou due
+  pendant que le téléphone était éteint, laisse une notification silencieuse.
 * **Écran verrouillé** (Android) : l'écran de sonnerie s'affiche par-dessus
   l'écran verrouillé ; le calendrier reste masqué tant qu'il n'est pas affiché,
   et l'app repasse derrière l'écran verrouillé quand la sonnerie se ferme.
+  Paramètres → Rappels → « Détails sur l'écran verrouillé » masque le titre et
+  le lieu.
 * **Autorisations** : la fenêtre du système est proposée une seule fois, à la
   création du premier rappel ; ensuite un message rappelle l'autorisation
-  manquante et son bouton « Autoriser » ouvre les réglages. L'état des
+  manquante et son bouton « Autoriser » ouvre les réglages. Si des événements
+  déjà enregistrés ou synchronisés ont des rappels, une bannière reste affichée
+  au-dessus du calendrier jusqu'à l'autorisation ou « Plus tard ». L'état des
   autorisations et des boutons de test sont dans Paramètres → Rappels.
 
 Limites connues :
@@ -172,16 +191,25 @@ Limites connues :
   Sans elle, l'alarme iOS 26 propose seulement « Arrêter ».
 * Android 14+ : l'autorisation « notifications plein écran » n'est accordée
   d'office qu'aux applications d'alarme ou d'appel ; sinon l'utilisateur
-  l'active depuis Paramètres → Rappels (sans elle : notification normale qui
-  sonne quand même en boucle). Publication Play Store : déclarer
-  `USE_EXACT_ALARM` (autorisé pour les agendas) et `USE_FULL_SCREEN_INTENT`.
+  l'active depuis Paramètres → Rappels (sans elle : notification normale, et
+  l'alarme sonne quand même en boucle). Publication Play Store : déclarer
+  `USE_EXACT_ALARM` (autorisé pour les agendas), `USE_FULL_SCREEN_INTENT` et le
+  service au premier plan `systemExempted` (alarmes).
+* Android : une alarme ne sonne pas si les notifications de TimeFix ou la
+  catégorie « Alarmes » sont bloquées dans les réglages du téléphone.
+* Les comptes Google ne sont pas actualisés quand l'app est fermée sur Android
+  (la connexion silencieuse demande une fenêtre) : leurs changements arrivent à
+  l'ouverture de l'app.
+* iOS ne garantit pas l'actualisation en arrière-plan : elle dépend de l'usage
+  de l'app et s'arrête si l'app est fermée de force.
 * Les rappels sont programmés sur 5 semaines (Android) / 3 semaines et 60
   alertes (iOS), et recalculés à chaque ouverture de l'app. S'il reste des
   rappels non programmés, une notification « Ouvrez TimeFix pour programmer vos
   prochains rappels » est placée après la dernière alerte.
-* Android : après un redémarrage, les alarmes sont reprogrammées au premier
-  déverrouillage (pas de démarrage direct) ; une alarme due avant ce
-  déverrouillage sonne à ce moment-là.
+* Android : après un redémarrage, les alarmes ne sont reprogrammées qu'au
+  premier déverrouillage (pas de démarrage direct). Une alarme due avant sonne à
+  ce moment-là, sauf si son retard dépasse la durée de l'arrêt automatique :
+  elle est alors signalée comme manquée.
 * Android 8.0 minimum (canaux de notification).
 * iOS : le texte de la demande d'autorisation AlarmKit est bilingue FR / EN
   (pas encore de fichiers `InfoPlist.strings`).
@@ -196,7 +224,8 @@ Limites connues :
 3. Créer les identifiants OAuth :
    * client **Application Web** → son ID sert de `GOOGLE_SERVER_CLIENT_ID` ;
    * client **Android** : package `com.obnitram.timefix` + empreinte SHA-1 du keystore
-     (`keytool -list -v -keystore ~/.android/debug.keystore -storepass android`) ;
+     (`keytool -list -v -keystore ~/.android/debug.keystore -storepass android`), et un
+     deuxième client avec l'empreinte de la clé de publication (voir plus bas) ;
    * client **iOS** : bundle ID `com.obnitram.timefix` → son ID sert de `GOOGLE_IOS_CLIENT_ID`.
 4. iOS uniquement : ajouter dans `ios/Runner/Info.plist` le schéma d'URL
    correspondant à l'« iOS URL scheme » du client iOS (`com.googleusercontent.apps.…`)
@@ -210,6 +239,40 @@ flutter run --dart-define=GOOGLE_SERVER_CLIENT_ID=xxx.apps.googleusercontent.com
 > Limite de cette version : `google_sign_in` ne garde qu'un seul compte connecté
 > sur l'appareil, donc un seul compte Google à la fois. Le multi-compte passera
 > par le backend (stockage des refresh tokens côté serveur).
+
+## Publier l'application Android
+
+Une version de publication est signée avec votre propre clé. Android n'accepte
+une mise à jour que si elle est signée avec la même clé : gardez-en une copie en
+lieu sûr.
+
+1. Créer la clé, hors du dépôt :
+
+```bash
+keytool -genkeypair -v -keystore ~/timefix-release.jks -alias timefix -keyalg RSA -keysize 4096 -validity 10000
+```
+
+2. Créer `android/key.properties` (ignoré par git) :
+
+```properties
+storeFile=/home/moi/timefix-release.jks
+storePassword=…
+keyAlias=timefix
+keyPassword=…
+```
+
+3. Compiler : `flutter build apk --release` (ou `appbundle`).
+
+Sans `key.properties`, la compilation de publication s'arrête avec un message ;
+pour un simple essai, `flutter build apk --release -P allowDebugSigning=true`
+signe avec la clé de debug de l'ordinateur.
+
+Passer d'un APK signé avec la clé de debug à un APK signé avec cette clé oblige
+à désinstaller l'app une fois : déplacez d'abord vos événements **locaux** vers
+un calendrier du serveur, ils seraient perdus.
+
+L'icône iOS est dessinée par `python3 tool/app_icon.py` (Pillow), celle
+d'Android est vectorielle (`android/app/src/main/res/drawable/ic_launcher_*.xml`).
 
 ## Tests
 
@@ -247,5 +310,4 @@ flutter test test/screenshot_test.dart --update-goldens --dart-define=SCREENSHOT
 
 * Synchronisation Google et iCal côté serveur (multi-comptes Google).
 * Modifier les invités et répondre aux invitations.
-* Rappels : rafraîchissement en arrière-plan (WorkManager / BGTaskScheduler) pour ne
-  plus dépendre de l'ouverture de l'app, et snooze AlarmKit (extension Widget).
+* Rappels : snooze AlarmKit (extension Widget) sur iOS.

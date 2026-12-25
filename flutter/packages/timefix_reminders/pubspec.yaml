@@ -1,0 +1,22 @@
+name: timefix_reminders
+description: "Alarms of TimeFix on Android: rings from a foreground service, without the app."
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.13.7
+  flutter: '>=3.47.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+# Native code only: a plugin is also registered in the background isolates of
+# the app, unlike a channel created by its activity. The Dart side is
+# lib/data/reminders/notifications_reminder_platform.dart of the app.
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.obnitram.timefix.reminders
+        pluginClass: TimefixRemindersPlugin

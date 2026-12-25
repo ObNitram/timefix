@@ -337,5 +337,20 @@
   "colorAmethyst": "Amethyst",
   "colorCocoa": "Cocoa",
   "colorBirch": "Birch",
-  "colorCustom": "Custom"
+  "colorCustom": "Custom",
+  "alarmMissed": "Missed reminder",
+  "alarmsMissed": "Missed reminders",
+  "channelMissed": "Missed reminders",
+  "channelMissedDescription": "Reminders that stopped ringing without an answer",
+  "reminderDetailsHidden": "Reminder",
+  "lockScreenDetails": "Details on the lock screen",
+  "lockScreenDetailsHint": "Shows the event's title and location. Otherwise, only \"Reminder\" and the time.",
+  "backgroundRefresh": "Refresh while the app is closed",
+  "backgroundRefreshHint": "Updates your calendars and reminders from time to time. Otherwise, changes made on another device arrive when you open the app.",
+  "remindersBlockedBanner": "Your reminders cannot be shown: TimeFix is not allowed to send notifications.",
+  "remindersFullScreenBanner": "Your alarms cannot be shown on the lock screen without your permission.",
+  "remindersExactBanner": "Your reminders may arrive late without the \"Alarms & reminders\" permission.",
+  "notNow": "Not now",
+  "fileWithoutEvent": "This file contains no readable event.",
+  "fileWithSeveralEvents": "This file contains several events: only the first one is opened."
 }

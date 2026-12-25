@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
+import 'package:http/http.dart' as http;
 import 'package:timefix/data/caldav/caldav_client.dart';
 import 'package:timefix/data/caldav/resource_store.dart';
 import 'package:timefix/data/calendar_repository.dart';
@@ -453,11 +454,35 @@ void _tests(Future<CalendarRepository> Function() open) {
       final work = await device.calendar('Travail');
       (device.google as _Google).refuseDeletion = true;
       await expectLater(
-          device.events.update(original: occ, edited: occ.event.copyWith(calendarId: work.id)), throwsStateError);
+          device.events.update(original: occ, edited: occ.event.copyWith(calendarId: work.id)),
+          throwsA(isA<gcal.DetailedApiRequestError>()));
       expect(server.contents('work'), isEmpty);
       expect((await device.shown()).where((e) => e.contains('Vol')), ['20 08h Vol [Google]']);
     });
   });
+
+  for (final lost in [1, 2]) {
+    test('a move from Google whose answer is lost ($lost) loses nothing', () async {
+      final google = _Google()
+        ..calendars.add(gcal.CalendarListEntry(id: 'g', summary: 'Google', accessRole: 'owner'));
+      device = CalDavDevice(await open(), server, google: google);
+      await device.connect();
+      await device.sync.addGoogleAccount();
+      await device.events.create(CalendarEvent(
+          id: device.events.newEventId(),
+          calendarId: (await device.calendar('Google')).id,
+          title: 'Vol',
+          start: utc(20),
+          end: utc(20, 9)));
+      final occ = await device.occurrence(20);
+      google.lostDeletions = lost;
+      final move = device.events.update(
+          original: occ, edited: occ.event.copyWith(calendarId: (await device.calendar('Travail')).id));
+      lost == 1 ? await move : await expectLater(move, throwsA(isA<http.ClientException>()));
+      expect(google.events['g'], isEmpty);
+      expect(server.contents('work').single, contains('SUMMARY:Vol'));
+    });
+  }
 
   test('a series without occurrence left is deleted', () async {
     server.putObject('home', 's.ics', ics([
@@ -515,9 +540,18 @@ void _tests(Future<CalendarRepository> Function() open) {
 class _Google extends FakeGoogleGateway {
   bool refuseDeletion = false;
 
+  /// Next deletions done by Google, but whose answer is lost.
+  int lostDeletions = 0;
+
   @override
-  Future<void> deleteEvent(String calendarId, String eventId) =>
-      refuseDeletion ? throw StateError('refused') : super.deleteEvent(calendarId, eventId);
+  Future<void> deleteEvent(String calendarId, String eventId) async {
+    if (refuseDeletion) throw gcal.DetailedApiRequestError(403, 'Refused');
+    try {
+      await super.deleteEvent(calendarId, eventId);
+    } finally {
+      if (lostDeletions-- > 0) connectionLost();
+    }
+  }
 }
 
 /// Runs [between] after a transaction, once.

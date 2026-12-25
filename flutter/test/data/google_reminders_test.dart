@@ -16,7 +16,7 @@ class FailingPatchGateway extends FakeGoogleGateway {
   bool failPatch = false;
   @override
   Future<gcal.Event> patchEvent(String calendarId, String eventId, gcal.Event event) {
-    if (failPatch) throw Exception('offline');
+    if (failPatch) throw gcal.DetailedApiRequestError(403, 'Refused');
     return super.patchEvent(calendarId, eventId, event);
   }
 }

@@ -134,6 +134,9 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     final proposed = widget.draft;
     final allDay = proposed?.allDay ?? widget.initialAllDay;
     final end = proposed?.end;
+    final rule = proposed?.rrule;
+    // As for an existing event: only a series needs to stay in UTC.
+    final zoneName = rule == null && isUtcZone(proposed?.timeZone) ? null : proposed?.timeZone;
     final draft = EventDraft(
       title: proposed?.title ?? '',
       location: proposed?.location ?? '',
@@ -142,14 +145,14 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
         proposed?.start ?? widget.initialStart ?? DateTime(now.year, now.month, now.day, now.hour + 1),
         end: end == null ? widget.initialEnd : (allDay ? addDays(end, -1) : end),
         allDay: allDay,
+        zoneName: zoneName,
         durationMinutes: ref.read(settingsProvider).defaultDurationMinutes,
       ),
       reminders: ref.read(reminderSettingsProvider).defaultsFor(allDay: allDay),
     );
-    final rule = proposed?.rrule;
     if (rule == null) return draft;
     return draft.withRule(ruleWithSameLastDay(rule,
-        oldStart: draft.times.start, oldAllDay: allDay, allDay: true));
+        oldStart: draft.times.start, oldAllDay: allDay, oldZone: draft.times.zone, allDay: true));
   }
 
   @override

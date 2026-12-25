@@ -88,6 +88,7 @@ LaunchRequest _fromIcs(Object? text) {
         start: usable ? e.start : null,
         end: usable ? e.end : null,
         allDay: e.allDay,
+        timeZone: e.timeZone,
         rrule: _rule(e.rrule),
       ),
       severalEvents: events.length > 1,

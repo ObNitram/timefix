@@ -100,6 +100,16 @@ void main() {
     expect(request.severalEvents, isTrue);
   });
 
+  test('an event keeps the time zone it was written in', () {
+    for (final (start, zone) in [
+      ('DTSTART;TZID=America/New_York:20261120T080000', 'America/New_York'),
+      ('DTSTART:20261120T130000Z', 'UTC'),
+    ]) {
+      final e = ics(['BEGIN:VEVENT', 'UID:1', start, 'RRULE:FREQ=WEEKLY;BYDAY=FR', 'END:VEVENT']).draft!;
+      expect((e.start!.toUtc(), e.timeZone), (DateTime.utc(2026, 11, 20, 13), zone));
+    }
+  });
+
   test('files without a readable event', () {
     for (final text in ['<html></html>', '', null]) {
       final request = parseLaunchRequest({'kind': 'ics', 'text': text})!;

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
@@ -17,16 +20,32 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../helpers.dart';
 
+const _offline = SocketException('Connection refused', osError: OSError('Connection refused', 111));
+
 class _FailingGoogle extends FakeGoogleGateway {
-  bool failInsert = false, failPatch = false;
+  bool failInsert = false, failPatch = false, failList = false;
+
+  /// Next changes and deletions done by Google, but whose answer is lost.
+  int lostAnswers = 0;
+
+  Future<T> _answer<T>(T value) async => lostAnswers-- > 0 ? throw TimeoutException('No answer') : value;
 
   @override
   Future<gcal.Event> insertEvent(String calendarId, gcal.Event event) =>
-      failInsert ? throw Exception('offline') : super.insertEvent(calendarId, event);
+      failInsert ? throw _offline : super.insertEvent(calendarId, event);
 
   @override
-  Future<gcal.Event> patchEvent(String calendarId, String eventId, gcal.Event event) =>
-      failPatch ? throw Exception('offline') : super.patchEvent(calendarId, eventId, event);
+  Future<gcal.Event> patchEvent(String calendarId, String eventId, gcal.Event event) async =>
+      failPatch ? throw _offline : _answer(await super.patchEvent(calendarId, eventId, event));
+
+  @override
+  Future<void> deleteEvent(String calendarId, String eventId) async =>
+      _answer(await super.deleteEvent(calendarId, eventId).then((_) => null));
+
+  @override
+  Future<List<gcal.Event>> listEvents(String calendarId, DateTime timeMin, DateTime timeMax,
+          {bool interactive = false}) =>
+      failList ? throw _offline : super.listEvents(calendarId, timeMin, timeMax, interactive: interactive);
 }
 
 void main() {
@@ -283,6 +302,32 @@ void main() {
       await fails();
       await sync.syncGoogleCalendar(cal);
       expect(await agenda(), [for (var n = 0; n < 8; n++) '$n 9h Team']);
+    });
+
+    test('are not lost when the answer of Google is', () async {
+      Future<void> cut(int n, int hour) async {
+        final o = await week(n);
+        await events.update(original: o, edited: moved(o, hour: hour), scope: RecurrenceScope.thisAndFollowing);
+      }
+
+      google.lostAnswers = 1;
+      await cut(5, 16);
+      expect(await agenda(), [for (var n = 0; n < 8; n++) '$n ${n < 5 ? 9 : 16}h Team']);
+
+      // The second time neither: an error is shown, everything is there.
+      google.lostAnswers = 2;
+      await expectLater(cut(3, 14), throwsA(isA<TimeoutException>()));
+      await sync.syncGoogleCalendar(cal);
+      expect(await agenda(), [for (var n = 0; n < 8; n++) '$n ${n < 3 ? 9 : n < 5 ? 14 : 16}h Team']);
+    });
+
+    test('are saved even when the calendar cannot be downloaded again', () async {
+      google.failList = true;
+      final o = await week(5);
+      await events.update(original: o, edited: moved(o, hour: 16), scope: RecurrenceScope.thisAndFollowing);
+      google.failList = false;
+      await sync.syncGoogleCalendar(cal);
+      expect(await agenda(), [for (var n = 0; n < 8; n++) '$n ${n < 5 ? 9 : 16}h Team']);
     });
 
     test('start at the original date of an instance moved before', () async {

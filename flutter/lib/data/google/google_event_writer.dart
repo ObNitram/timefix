@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show debugPrint, listEquals;
 import 'package:googleapis/calendar/v3.dart' as gcal;
 
 import '../../core/date_utils.dart';
@@ -60,7 +60,7 @@ class GoogleEventWriter {
         : GoogleMapper.eventId(cal.id, created.id!);
     await repository.setLocalReminders(key, splitReminders(e.reminders).local);
     if (e.isRecurring) {
-      await sync.syncGoogleCalendar(cal, interactive: true);
+      await _refresh(cal);
     } else {
       final mapped = _mapped(created, cal);
       if (mapped != null) await repository.upsertEvent(mapped);
@@ -110,7 +110,7 @@ class GoogleEventWriter {
     } else {
       await repository.setLocalReminders(localReminderKey(stored), local);
     }
-    await sync.syncGoogleCalendar(cal, interactive: true);
+    await _refresh(cal);
   }
 
   /// Edits a single event, or one instance of a series alone.
@@ -167,12 +167,21 @@ class GoogleEventWriter {
             master,
             GoogleMapper.patch(series, following,
                 calendarDefaults: defaults, recurrence: recurrence)));
+    final ended = GoogleMapper.patch(series, split.ended.master, recurrence: recurrence);
     try {
-      await google.patchEvent(calendarId, seriesId,
-          GoogleMapper.patch(series, split.ended.master, recurrence: recurrence));
-    } catch (_) {
-      await google.deleteEvent(calendarId, created.id!);
-      rethrow;
+      await google.patchEvent(calendarId, seriesId, ended);
+    } catch (e) {
+      if (wasRefusedByGoogle(e)) {
+        try {
+          await google.deleteEvent(calendarId, created.id!);
+        } catch (_) {
+          // A visible duplicate; the first error says more.
+        }
+        rethrow;
+      }
+      // Maybe done: the same change again does no harm. If it fails too, both
+      // series stay: twice is better than never.
+      await google.patchEvent(calendarId, seriesId, ended);
     }
     return following.isRecurring
         ? '${cal.id}|series|${created.id}'
@@ -225,13 +234,39 @@ class GoogleEventWriter {
     return (slot, wanted);
   }
 
+  /// Deletes an event. Without an answer it may be done: asking again tells.
+  Future<void> _deleteOnGoogle(String calendarId, String id) async {
+    try {
+      await google.deleteEvent(calendarId, id);
+    } catch (e) {
+      if (wasRefusedByGoogle(e)) rethrow;
+      try {
+        await google.deleteEvent(calendarId, id);
+      } catch (again) {
+        final gone = again is gcal.DetailedApiRequestError && (again.status == 404 || again.status == 410);
+        // The first error: this one says nothing about the first request.
+        if (!gone) Error.throwWithStackTrace(e, StackTrace.current);
+      }
+    }
+  }
+
+  /// Shows a change that Google accepted. When the download fails, the change
+  /// is done all the same: the next synchronisation shows it.
+  Future<void> _refresh(CalendarInfo cal) async {
+    try {
+      await sync.syncGoogleCalendar(cal, interactive: true);
+    } catch (e) {
+      debugPrint('Google calendar not refreshed: $e');
+    }
+  }
+
   Future<void> delete(EventOccurrence occurrence, RecurrenceScope scope, CalendarInfo cal,
       CalendarSource source) async {
     final stored = occurrence.event;
     final calendarId = cal.remoteId!, seriesId = stored.recurringRemoteId;
     await sync.verifyGoogleAccount(source);
     if (seriesId == null || scope == RecurrenceScope.thisEvent) {
-      await google.deleteEvent(calendarId, stored.remoteId!);
+      await _deleteOnGoogle(calendarId, stored.remoteId!);
       await repository.deleteEvent(stored.id);
       await repository.setLocalReminders(stored.id, const []);
       return;
@@ -246,17 +281,17 @@ class GoogleEventWriter {
             endSeriesBefore(master: mapped, overrides: const [], occurrenceStart: slot).master;
         await google.patchEvent(calendarId, seriesId,
             GoogleMapper.patch(mapped, ended, recurrence: series.recurrence ?? const []));
-        await sync.syncGoogleCalendar(cal, interactive: true);
+        await _refresh(cal);
         return;
       }
     }
-    await google.deleteEvent(calendarId, seriesId);
+    await _deleteOnGoogle(calendarId, seriesId);
     // Those out of the downloaded period too.
     final instances = await repository.seriesMemberIds(cal.id, recurringRemoteId: seriesId);
     await repository.applyEventChanges(deleteIds: instances);
     for (final key in [localReminderKey(stored), ...instances]) {
       await repository.setLocalReminders(key, const []);
     }
-    await sync.syncGoogleCalendar(cal, interactive: true);
+    await _refresh(cal);
   }
 }

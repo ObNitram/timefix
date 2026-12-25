@@ -216,8 +216,11 @@ class EventService {
       final deleted = await delete(original,
           scope: master.recurringRemoteId != null ? RecurrenceScope.thisEvent : scope);
       return created == SaveOutcome.saved ? deleted : created;
-    } catch (_) {
-      await _removeCopy(copy, newCal, newSource);
+    } catch (e) {
+      // Google may have deleted the original without the answer reaching us.
+      if (oldSource.type != SourceType.google || wasRefusedByGoogle(e)) {
+        await _removeCopy(copy, newCal, newSource);
+      }
       rethrow;
     }
   }

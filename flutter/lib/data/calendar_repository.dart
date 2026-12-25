@@ -188,6 +188,7 @@ class InMemoryCalendarRepository implements CalendarRepository {
     final slackEnd = addDays(range.end, 1);
     return _events.values.where((e) {
       if (!calendarIds.contains(e.calendarId)) return false;
+      if (e.rdates.isNotEmpty) return true;
       if (e.isRecurring) return e.start.isBefore(slackEnd);
       return e.start.isBefore(slackEnd) && !e.end.isBefore(slackStart);
     }).toList();

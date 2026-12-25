@@ -2,6 +2,7 @@ import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sig
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
 
+import '../caldav/caldav_client.dart' show wasNeverSent;
 import 'time_limited_client.dart';
 
 /// Client ids are injected at build time:
@@ -34,6 +35,14 @@ class GoogleAccountMismatchException implements Exception {
   @override
   String toString() => 'Signed in to Google as $actual instead of $expected';
 }
+
+/// True when Google surely did not do the request that failed with [e]. After
+/// a lost connection, a timeout or an error of the server, it may have.
+bool wasRefusedByGoogle(Object e) => switch (e) {
+      gcal.DetailedApiRequestError(:final status?) => status >= 400 && status < 500 && status != 408,
+      GoogleAuthRequiredException() || GoogleAccountMismatchException() || GoogleSignInException() => true,
+      _ => wasNeverSent(e),
+    };
 
 /// Abstraction over the Google Calendar API so the sync logic can be tested.
 abstract class GoogleCalendarGateway {

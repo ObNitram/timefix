@@ -356,11 +356,11 @@ class SqliteCalendarRepository implements CalendarRepository {
     final from = addDays(range.start, -1).millisecondsSinceEpoch;
     final to = addDays(range.end, 1).millisecondsSinceEpoch;
     final placeholders = List.filled(calendarIds.length, '?').join(',');
+    // Added dates (RDATE) can be before the start as well as after it.
     final rows = await _db.rawQuery('''
       SELECT * FROM events
       WHERE calendar_id IN ($placeholders)
-        AND start_ms < ?
-        AND (rrule IS NOT NULL OR rdates IS NOT NULL OR end_ms >= ?)
+        AND (rdates IS NOT NULL OR (start_ms < ? AND (rrule IS NOT NULL OR end_ms >= ?)))
     ''', [...calendarIds, to, from]);
     return rows.map(_eventFromRow).toList();
   }

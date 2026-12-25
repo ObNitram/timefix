@@ -45,16 +45,19 @@ class EventTimes {
     );
   }
 
-  /// A new event starting at [start], in the device's zone. Without an [end]
-  /// (the last day of an all-day event), it lasts one day or [durationMinutes].
+  /// A new event starting at [start], in the zone [zoneName] (null: the
+  /// device's). Without an [end] (the last day of an all-day event), it lasts
+  /// one day or [durationMinutes].
   factory EventTimes.starting(DateTime start,
-      {DateTime? end, required bool allDay, required int durationMinutes}) {
-    final wall = toWallClock(start, null);
+      {DateTime? end, required bool allDay, String? zoneName, required int durationMinutes}) {
+    final zone = allDay ? null : zoneNamed(zoneName);
+    final wall = toWallClock(start, zone);
     if (allDay) return EventTimes(allDay: true, start: wallDay(wall), end: wallDay(end ?? wall));
     return EventTimes(
       allDay: false,
       start: wall,
-      end: end == null ? wall.add(Duration(minutes: durationMinutes)) : toWallClock(end, null),
+      end: end == null ? wall.add(Duration(minutes: durationMinutes)) : toWallClock(end, zone),
+      zoneName: zone == null ? null : zoneName,
     );
   }
 

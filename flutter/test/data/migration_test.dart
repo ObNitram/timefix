@@ -9,6 +9,7 @@ import 'package:timefix/core/text.dart';
 import 'package:timefix/data/calendar_repository.dart';
 import 'package:timefix/data/db/sqlite_calendar_repository.dart';
 import 'package:timefix/domain/models.dart';
+import 'package:timefix/domain/occurrences.dart';
 
 /// Schema of version 3 (the first released one), as created on a device.
 Future<void> _createV3(Database db) async {
@@ -159,6 +160,25 @@ void main() {
     ('sqlite', (path) => SqliteCalendarRepository.open(factory: databaseFactoryFfi, path: path)),
     ('memory', (_) async => InMemoryCalendarRepository()),
   ]) {
+    test('$name: a date added before the start of an event is found', () async {
+      final repo = await open(p.join(dir.path, 'rdate.db'));
+      if (repo is SqliteCalendarRepository) addTearDown(repo.close);
+      await repo.upsertSource(const CalendarSource(id: 's', type: SourceType.local, name: 'S'));
+      await repo.upsertCalendar(
+          const CalendarInfo(id: 'c', sourceId: 's', name: 'C', color: Color(0xFF010203)));
+      await repo.upsertEvent(CalendarEvent(
+          id: 'e',
+          calendarId: 'c',
+          title: 'E',
+          start: DateTime(2027, 2, 10, 9),
+          end: DateTime(2027, 2, 10, 10),
+          rdates: [DateTime(2027, 2, 1, 9)]));
+      final range = DateRange(DateTime(2027, 2), DateTime(2027, 2, 2));
+      final cals = {for (final c in await repo.getCalendars()) c.id: c};
+      final shown = expandEvents(await repo.eventsForRange(range, {'c'}), cals, range);
+      expect(shown.map((o) => o.start), [DateTime(2027, 2, 1, 9)]);
+    });
+
     test('$name: a partial download keeps the events outside of its range', () async {
       final repo = await open(p.join(dir.path, 'partial.db'));
       if (repo is SqliteCalendarRepository) addTearDown(repo.close);

@@ -8,6 +8,7 @@ class ProposedEvent {
     this.start,
     this.end,
     this.allDay = false,
+    this.timeZone,
     this.rrule,
   });
 
@@ -21,5 +22,9 @@ class ProposedEvent {
   /// Exclusive, as in [CalendarEvent]. Null without a [start].
   final DateTime? end;
   final bool allDay;
+
+  /// IANA name of the zone the event was written in, which gives the days and
+  /// times of [rrule]. Null for the device's.
+  final String? timeZone;
   final String? rrule;
 }

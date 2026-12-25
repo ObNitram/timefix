@@ -345,6 +345,8 @@ def become_root():
 
 def main():
     adb('wait-for-device')
+    # It changes the PIN and the clock.
+    assert adb('get-serialno').startswith('emulator-'), 'Only for an emulator, not for a real phone'
     shell('settings put global hide_error_dialogs 1; settings put global auto_time_zone 0')
     shell('cmd alarm set-timezone UTC')
     shell('svc power stayon false; settings put system screen_off_timeout 600000')

@@ -256,21 +256,6 @@ jobs:
         with:
           name: screenshots-android-${{ matrix.api }}
           path: screenshots
-      - name: Temporary, screenshots in the log
-        if: always()
-        run: |
-          pip install --quiet pillow
-          python3 - <<'PY'
-          import base64, glob, io
-          from PIL import Image
-          for f in sorted(glob.glob('screenshots/*.png')):
-              i = Image.open(f).convert('RGB'); i.thumbnail((420, 900))
-              b = io.BytesIO(); i.save(b, 'JPEG', quality=60)
-              s = base64.b64encode(b.getvalue()).decode()
-              print('SHOT-BEGIN', f)
-              for k in range(0, len(s), 4000): print('SHOT', s[k:k+4000])
-              print('SHOT-END')
-          PY
 
   ios:
     name: iOS build (no signing)

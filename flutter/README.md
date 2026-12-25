@@ -315,6 +315,17 @@ cd ../backend && dotnet run --project src/TimeFix.Server --urls http://127.0.0.1
 TIMEFIX_CALDAV_URL=http://127.0.0.1:5080 TIMEFIX_CALDAV_ADMIN=admin:admin-dev-password flutter test test/integration/caldav_server_test.dart
 ```
 
+Alarmes sur un émulateur Android, avec le même serveur de développement : téléphone
+verrouillé et app fermée, téléphone en cours d'utilisation, redémarrage,
+modification faite sur un autre appareil, changement de fuseau. La CI le fait sur
+Android 12 et 16 et garde les captures d'écran. Le script règle l'horloge et le
+code PIN de l'appareil : il refuse donc un vrai téléphone.
+
+```bash
+flutter build apk --debug
+python3 ../.github/scripts/alarms_on_emulator.py build/app/outputs/flutter-apk/app-debug.apk 5080 build/emulator
+```
+
 Captures d'écran des écrans principaux (générées dans `build/screenshots/`) :
 
 ```bash

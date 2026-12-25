@@ -60,7 +60,7 @@ def unlock():
 
 
 def planned():
-    """The alarms handed to Android, by title."""
+    """The alarms handed to Android, by title. One that is being moved is missing for a moment."""
     xml = shell(f'run-as {APP} cat shared_prefs/timefix_alarms.xml', check=False)
     if '<map' not in xml:
         return {}
@@ -185,9 +185,9 @@ def background_refresh():
 def time_zone():
     print('The time zone changes while the app is closed', flush=True)
     close_app()
-    before = planned()['All day']
+    before = wait_for('the alarm is planned', lambda: planned().get('All day'))
     shell('cmd alarm set-timezone Asia/Tokyo')
-    wait_for('9:00 is now the one of Tokyo', lambda: planned()['All day'] == before - timedelta(hours=9), 90)
+    wait_for('9:00 is now the one of Tokyo', lambda: planned().get('All day') == before - timedelta(hours=9), 90)
 
 
 def main():

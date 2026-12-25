@@ -277,6 +277,12 @@ jobs:
         with:
           name: screenshots-android-${{ matrix.api }}
           path: screenshots
+      - name: Temporary, images in the log
+        if: always()
+        run: |
+          python3 -m venv "$RUNNER_TEMP/images"
+          "$RUNNER_TEMP/images/bin/pip" install --quiet pillow
+          "$RUNNER_TEMP/images/bin/python" .github/scripts/print_images.py screenshots
 
   ios:
     name: iOS build (no signing)
@@ -348,3 +354,10 @@ jobs:
         with:
           name: widget-ios
           path: ${{ runner.temp }}/widget
+      - name: Temporary, images in the log
+        if: always()
+        run: |
+          python3 -m venv "$RUNNER_TEMP/images"
+          "$RUNNER_TEMP/images/bin/pip" install --quiet pillow
+          "$RUNNER_TEMP/images/bin/python" .github/scripts/print_images.py "$RUNNER_TEMP/widget"
+          cat "$RUNNER_TEMP/widget/failure.txt" || true

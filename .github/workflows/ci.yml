@@ -126,7 +126,8 @@ jobs:
       fail-fast: false
       matrix:
         # Recurrences and all-day events must not depend on the device zone.
-        tz: [Europe/Paris, Pacific/Auckland, America/Los_Angeles]
+        # In Santiago, clocks change at midnight.
+        tz: [Europe/Paris, Pacific/Auckland, America/Los_Angeles, America/Santiago]
     env:
       TZ: ${{ matrix.tz }}
     defaults:
@@ -343,12 +344,19 @@ jobs:
       - name: The widget on the home screen
         timeout-minutes: 20
         working-directory: flutter/ios
-        env:
-          TEST_RUNNER_WIDGET_IMAGES: ${{ runner.temp }}/widget
         run: |
-          xcodebuild test-without-building -workspace Runner.xcworkspace -scheme Runner \
-            -destination "id=$PHONE" -parallel-testing-enabled NO -only-testing:WeekWidgetUITests \
-            -retry-tests-on-failure -test-iterations 2
+          # The simulator is sometimes too slow. The second try starts afresh:
+          # without the app, its data and its widget.
+          for try in 1 2; do
+            export TEST_RUNNER_WIDGET_IMAGES="$RUNNER_TEMP/widget/home-$try"
+            mkdir "$TEST_RUNNER_WIDGET_IMAGES"
+            if xcodebuild test-without-building -workspace Runner.xcworkspace -scheme Runner \
+              -destination "id=$PHONE" -parallel-testing-enabled NO -only-testing:WeekWidgetUITests; then
+              exit 0
+            fi
+            xcrun simctl uninstall "$PHONE" com.obnitram.timefix
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -360,4 +368,4 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/images"
           "$RUNNER_TEMP/images/bin/pip" install --quiet pillow
           "$RUNNER_TEMP/images/bin/python" .github/scripts/print_images.py "$RUNNER_TEMP/widget"
-          cat "$RUNNER_TEMP/widget/failure.txt" || true
+          cat "$RUNNER_TEMP"/widget/home-*/failure.txt || true

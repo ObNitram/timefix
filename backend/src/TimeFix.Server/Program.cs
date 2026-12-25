@@ -60,7 +60,10 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.RespectRequiredConstructorParameters = true;
 });
 
-builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 10 * 1024 * 1024);
+// Well above the largest event: the web server cuts the connection of a client
+// that sends more, before it can read why its event is refused.
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize =
+    10 * 1024 * 1024 + config.GetValue<long>("CalDav:MaxResourceSize"));
 
 var app = builder.Build();
 
@@ -96,9 +99,11 @@ app.UseAuthorization();
 app.MapGet("/health", () => Results.Text("ok"));
 app.MapGet("/", () => Results.Text("TimeFix CalDAV server. CalDAV endpoint: /dav/"));
 
-// RFC 6764 service discovery.
-app.MapMethods("/.well-known/caldav", ["GET", "HEAD", "PROPFIND", "OPTIONS"], (HttpContext ctx) =>
-    Results.Redirect((ctx.Request.PathBase.Value ?? "") + "/dav/", permanent: true));
+// RFC 6764 service discovery, and PROPFIND for the clients that ask the address
+// given by the user: under a path, "/.well-known" belongs to another site.
+static IResult RedirectToDav(HttpContext ctx) => Results.Redirect(ctx.Request.PathBase + "/dav/", permanent: true);
+app.MapMethods("/.well-known/caldav", ["GET", "HEAD", "PROPFIND", "OPTIONS"], RedirectToDav);
+app.MapMethods("/", ["PROPFIND"], RedirectToDav);
 
 app.MapMethods("/dav/{**path}", ["OPTIONS"], CalDavHandler.Options);
 app.MapMethods("/dav/{**path}", CalDavHandler.Methods,

@@ -272,6 +272,21 @@ public class CalDavWriteTests : IDisposable
     }
 
     [Fact]
+    public async Task The_size_limit_can_be_raised()
+    {
+        // The in-memory server has no limit of its own, unlike the real one.
+        using var factory = new TimeFixFactory { Settings = { ["CalDav:MaxResourceSize"] = "15000000" } };
+        factory.UseKestrel(0);
+        factory.StartServer();
+        var admin = factory.AdminClient();
+        var large = await admin.PutEventAsync(Cal + "large.ics", Simple("large", new string('x', 12_000_000)));
+        Assert.Equal(HttpStatusCode.Created, large.StatusCode);
+        var tooLarge = await admin.PutEventAsync(Cal + "more.ics", Simple("more", new string('x', 15_000_000)));
+        Assert.Equal(HttpStatusCode.Forbidden, tooLarge.StatusCode);
+        Assert.Equal(["max-resource-size"], await tooLarge.ErrorAsync());
+    }
+
+    [Fact]
     public async Task Too_large_objects_are_refused()
     {
         var r = await _admin.PutEventAsync(Cal + "big.ics", Simple("big", new string('x', 1_000_001)));

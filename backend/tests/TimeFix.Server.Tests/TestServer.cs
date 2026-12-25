@@ -68,7 +68,12 @@ public sealed class TimeFixFactory : WebApplicationFactory<Program>
 
     public HttpClient ClientFor(string user, string password)
     {
-        var client = CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var client = CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            // Not the default one when a test starts a real web server.
+            BaseAddress = ClientOptions.BaseAddress,
+        });
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{password}")));
         return client;

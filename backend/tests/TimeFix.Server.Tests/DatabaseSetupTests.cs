@@ -41,6 +41,18 @@ public class SqliteStartTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
     }
 
+    [Fact]
+    public async Task Readers_and_writers_do_not_wait_for_each_other()
+    {
+        await StartAsync();
+        Assert.Equal("wal", Execute("PRAGMA journal_mode"));
+
+        // Also in a file created by a version that forgot it.
+        Assert.Equal("delete", Execute("PRAGMA journal_mode = 'delete'"));
+        await StartAsync();
+        Assert.Equal("wal", Execute("PRAGMA journal_mode"));
+    }
+
     private object? Execute(string sql)
     {
         using var connection = new SqliteConnection(ConnectionString);

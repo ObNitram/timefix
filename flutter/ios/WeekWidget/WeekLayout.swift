@@ -48,7 +48,7 @@ struct WeekLayout {
   static let maxHour: CGFloat = 48
   static let lineHeight: CGFloat = 1.2
 
-  /// An event is at least that long in the snapshot.
+  /// An event is at least that long in the snapshot, unless midnight cuts it.
   private static let minMinutes = 30
 
   /// Growth of the text, bounded: beyond, a grid of this size shows nothing.
@@ -161,15 +161,15 @@ struct WeekLayout {
     var last = min(block.to, hours.upperBound * 60)
     guard first < last else { return nil }
     if last - first < Self.minMinutes {
-      // Cut by the first or the last hour, it would be a line without a title:
-      // it takes some of the free time next to it.
+      // Cut by the first hour, by the last one or by midnight, it would be a
+      // line without a title: it takes some of the free time next to it.
       let neighbours = blocks.filter {
         $0.day == block.day && $0.left + $0.width > block.left + 0.001 && $0.left < block.left + block.width - 0.001
       }
       if block.from < first {
         let free = neighbours.map(\.from).filter { $0 >= last }.min() ?? .max
         last = max(last, min(first + Self.minMinutes, free))
-      } else if block.to > last {
+      } else {
         let free = neighbours.map(\.to).filter { $0 <= first }.max() ?? 0
         first = min(first, max(last - Self.minMinutes, free))
       }

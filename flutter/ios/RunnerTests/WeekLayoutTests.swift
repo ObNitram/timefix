@@ -88,15 +88,15 @@ final class WeekLayoutTests: XCTestCase {
   }
 
   func testAnEventCutByTheHoursKeepsItsTitle() throws {
-    func frames(_ times: [(from: Int, to: Int)]) throws -> [CGRect] {
+    func frames(_ times: [(from: Int, to: Int)], nowHour: Int = 10, hours: Range<Int> = 9..<14) throws -> [CGRect] {
       let blocks = times.enumerated().map { index, time in
         WeekSnapshot.Block(
           id: "\(index)", title: "", start: 0, end: 0, color: 0, declined: nil, day: 2, from: time.from, to: time.to,
           left: 0, width: 1)
       }
-      let week = WeekSnapshot.Week(start: "2026-11-09", at: 0, hours: [8, 19], allDay: [], timed: blocks)
-      let layout = layout(week, CGSize(width: 338, height: 158), nowHour: 10)
-      XCTAssertEqual(layout.hours, 9..<14)
+      let week = WeekSnapshot.Week(start: "2026-11-09", at: 0, hours: [8, 24], allDay: [], timed: blocks)
+      let layout = layout(week, CGSize(width: 338, height: 158), nowHour: nowHour)
+      XCTAssertEqual(layout.hours, hours)
       return try blocks.map { try XCTUnwrap(layout.frame(of: $0)) }
     }
     let half = try frames([(10 * 60, 10 * 60 + 30)])[0].height
@@ -108,6 +108,13 @@ final class WeekLayoutTests: XCTestCase {
     let near = try frames([(8 * 60, 9 * 60 + 5), (9 * 60 + 15, 10 * 60)])
     XCTAssertLessThan(near[0].maxY, near[1].minY)
     XCTAssertGreaterThan(near[0].height, 0)
+    // One minute before midnight, alone then after another event.
+    let night = 24 * 60
+    let late = try frames([(night - 1, night)], nowHour: 22, hours: 19..<24)[0]
+    XCTAssertEqual(late.height, half, accuracy: 0.01)
+    let after = try frames([(22 * 60, night - 20), (night - 1, night)], nowHour: 22, hours: 19..<24)
+    XCTAssertLessThan(after[0].maxY, after[1].minY)
+    XCTAssertGreaterThan(after[1].height, 0)
   }
 
   /// The rows of the marks take some of the height only when there are some.

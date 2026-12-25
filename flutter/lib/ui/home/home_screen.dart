@@ -116,7 +116,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     ref.listen(syncControllerProvider, (prev, next) {
       final report = next.lastReport;
-      if (prev?.running == true && !next.running && report != null && report.hasErrors) {
+      if (prev?.running != true || next.running || report == null) return;
+      // Nobody sees the syncs of a hidden app, and their messages would all wait
+      // for its return. It syncs again then.
+      if (report.hasErrors && WidgetsBinding.instance.framesEnabled) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.syncFailed(report.errors.length))),
         );

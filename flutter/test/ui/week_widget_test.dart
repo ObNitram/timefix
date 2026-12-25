@@ -183,6 +183,31 @@ void main() {
     await tester.pump(_soon);
   });
 
+  testWidgets('a sync that fails while the app is hidden leaves no message for its return', (tester) async {
+    _FakeWidget(tester);
+    final sync = _SlowSync();
+    await pumpApp(tester,
+        repository: await seededRepository(today: testNow),
+        overrides: [syncServiceProvider.overrideWithValue(sync)]);
+    sync.answer.complete(SyncReport(const {'s1': 'refused'}));
+    Future<void> syncAll() async {
+      await appContainer.read(syncControllerProvider.notifier).syncAll();
+      await tester.pumpAndSettle();
+    }
+
+    leaveApp(tester);
+    await syncAll();
+    await syncAll();
+    returnToApp(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+    await syncAll();
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
   testWidgets('takes the new language of the phone while the app is hidden', (tester) async {
     final widget = _FakeWidget(tester);
     await start(tester);

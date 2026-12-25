@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Declined event, colored by the widget: without a transparent inside, Android
+     would color it too. The levels are those of week_widget_block.xml. -->
+<level-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:maxLevel="0">
+        <shape>
+            <solid android:color="#0000" />
+            <stroke
+                android:width="@dimen/week_widget_outline"
+                android:color="#FFF" />
+            <corners android:radius="@dimen/week_widget_block_radius" />
+        </shape>
+    </item>
+    <item android:maxLevel="1">
+        <shape>
+            <solid android:color="#0000" />
+            <stroke
+                android:width="@dimen/week_widget_outline"
+                android:color="#FFF" />
+            <corners
+                android:topLeftRadius="0dp"
+                android:topRightRadius="@dimen/week_widget_block_radius"
+                android:bottomLeftRadius="0dp"
+                android:bottomRightRadius="@dimen/week_widget_block_radius" />
+        </shape>
+    </item>
+    <item android:maxLevel="2">
+        <shape>
+            <solid android:color="#0000" />
+            <stroke
+                android:width="@dimen/week_widget_outline"
+                android:color="#FFF" />
+            <corners
+                android:topLeftRadius="@dimen/week_widget_block_radius"
+                android:topRightRadius="0dp"
+                android:bottomLeftRadius="@dimen/week_widget_block_radius"
+                android:bottomRightRadius="0dp" />
+        </shape>
+    </item>
+    <item android:maxLevel="3">
+        <shape>
+            <solid android:color="#0000" />
+            <stroke
+                android:width="@dimen/week_widget_outline"
+                android:color="#FFF" />
+            <corners
+                android:topLeftRadius="0dp"
+                android:topRightRadius="0dp"
+                android:bottomLeftRadius="0dp"
+                android:bottomRightRadius="0dp" />
+        </shape>
+    </item>
+</level-list>

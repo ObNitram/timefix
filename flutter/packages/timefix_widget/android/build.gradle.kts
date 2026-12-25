@@ -41,6 +41,21 @@ android {
         getByName("main") {
             java.srcDirs("src/main/kotlin")
         }
+        getByName("test") {
+            java.srcDirs("src/test/kotlin")
+        }
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                // Robolectric loads a copy of Android for each version it tests.
+                it.maxHeapSize = "2g"
+                it.inputs.file("../../../test/fixtures/week_widget.json")
+                it.systemProperty("renderings", layout.buildDirectory.dir("renderings").get().asFile.path)
+            }
+        }
     }
 }
 
@@ -48,4 +63,10 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    // Android 16 needs Java 21.
+    testImplementation("org.robolectric:robolectric:4.18.1")
 }

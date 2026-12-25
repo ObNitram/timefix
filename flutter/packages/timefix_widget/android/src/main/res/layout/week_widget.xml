@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Always from left to right, like its texts: the grid is placed in pixels. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/week_widget_surface"
+    android:clipToOutline="true"
+    android:layoutDirection="ltr"
+    android:orientation="vertical"
+    tools:targetApi="31">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/week_widget_header"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/week_widget_header_start"
+        android:paddingEnd="@dimen/week_widget_header_end">
+
+        <TextView
+            android:id="@+id/week_widget_title"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/week_widget_ripple"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:gravity="center_vertical"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="@color/week_widget_text" />
+
+        <ImageButton
+            android:id="@+id/week_widget_previous"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="@drawable/week_widget_button"
+            android:contentDescription="@string/week_widget_previous"
+            android:src="@drawable/week_widget_ic_previous" />
+
+        <ImageButton
+            android:id="@+id/week_widget_today"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="@drawable/week_widget_button"
+            android:contentDescription="@string/week_widget_today"
+            android:src="@drawable/week_widget_ic_today" />
+
+        <ImageButton
+            android:id="@+id/week_widget_next"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:background="@drawable/week_widget_button"
+            android:contentDescription="@string/week_widget_next"
+            android:src="@drawable/week_widget_ic_next" />
+
+        <ImageButton
+            android:id="@+id/week_widget_new_event"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/week_widget_new_event_button"
+            android:contentDescription="@string/week_widget_new_event"
+            android:src="@drawable/week_widget_ic_new_event" />
+    </LinearLayout>
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <!-- Gives the week the exact size it was computed for, that of the
+             launcher being a little different on some phones. -->
+        <TextView
+            android:id="@+id/week_widget_size"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:importantForAccessibility="no" />
+
+        <FrameLayout
+            android:id="@+id/week_widget_week"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignLeft="@id/week_widget_size"
+            android:layout_alignTop="@id/week_widget_size"
+            android:layout_alignRight="@id/week_widget_size"
+            android:layout_alignBottom="@id/week_widget_size" />
+    </RelativeLayout>
+</LinearLayout>

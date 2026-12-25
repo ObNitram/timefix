@@ -187,7 +187,8 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          # For Android 16 in the tests of the widget.
+          java-version: 21
           cache: gradle
       - uses: actions/cache@v4
         with:
@@ -206,12 +207,27 @@ jobs:
           name: timefix-debug-apk
           path: flutter/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+      - uses: actions/cache@v4
+        with:
+          # The versions of Android that Robolectric downloads for the tests.
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('flutter/packages/timefix_widget/android/build.gradle.kts') }}
+      - name: Tests of the home-screen widget
+        working-directory: flutter/android
+        run: ./gradlew :timefix_widget:testDebugUnitTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: widget-android
+          path: |
+            flutter/build/timefix_widget/renderings
+            flutter/build/timefix_widget/reports/tests
 
   emulator:
-    name: Alarms on Android (API ${{ matrix.api }})
+    name: Alarms and widget on Android (API ${{ matrix.api }})
     needs: android
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -228,6 +244,7 @@ jobs:
       - name: Start the server
         run: .github/scripts/start-server.sh
       - name: Start the emulator
+        id: emulator
         timeout-minutes: 10
         env:
           # The two tools do not agree on the default folder.
@@ -248,6 +265,10 @@ jobs:
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
       - name: Alarms
         run: python3 .github/scripts/alarms_on_emulator.py apk/app-debug.apk 5080 screenshots
+      - name: Widget
+        # Even if the alarms have a problem: it installs the app again.
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        run: python3 .github/scripts/widget_on_emulator.py apk/app-debug.apk 5080 screenshots/widget
       - name: Logs
         if: failure()
         run: tail -n 100 -- "$RUNNER_TEMP/server.log" "$RUNNER_TEMP/emulator.log"

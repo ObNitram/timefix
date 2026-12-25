@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:timefix/core/date_utils.dart';
 import 'package:timefix/data/caldav/caldav_client.dart';
 import 'package:timefix/data/calendar_repository.dart';
@@ -188,6 +189,7 @@ void main() {
       await openApp(tester, view: CalendarViewMode.week, repository: repo);
       await moveEvent(tester, at(11, 14, 30), at(12, 14, 30));
       expect(find.text('Cet événement'), findsOneWidget);
+      expect(find.text('Cet événement et les suivants'), findsOneWidget);
       expect(find.text('Tous les événements'), findsNothing);
       await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
       await tester.pumpAndSettle();
@@ -212,6 +214,33 @@ void main() {
       await tester.tap(find.text('Annuler'));
       await tester.pumpAndSettle();
       expect(find.text('Cet événement a été supprimé ailleurs.'), findsOneWidget);
+    });
+
+    testWidgets('of a Google series asks too, and cannot be undone', (tester) async {
+      final google = FakeGoogleGateway()
+        ..calendars.add(gcal.CalendarListEntry(id: 'me@example.com', summary: 'Perso', accessRole: 'owner'));
+      final series = google.events['me@example.com'] = [
+        gcal.Event(
+            id: 'S',
+            summary: 'Équipe',
+            start: gcal.EventDateTime(dateTime: at(3, 14).toUtc(), timeZone: 'UTC'),
+            end: gcal.EventDateTime(dateTime: at(3, 15).toUtc(), timeZone: 'UTC'),
+            recurrence: ['RRULE:FREQ=WEEKLY']),
+      ];
+      final container =
+          await openApp(tester, view: CalendarViewMode.week, repository: repo, google: google);
+      await container.read(syncServiceProvider).addGoogleAccount();
+      container.read(dataRevisionProvider.notifier).bump();
+      await tester.pumpAndSettle();
+
+      await moveEvent(tester, at(10, 14, 30), at(10, 17, 30));
+      expect(series, hasLength(1), reason: 'nothing is saved before the answer');
+      await tester.tap(find.widgetWithText(TextButton, 'OK'));
+      await tester.pumpAndSettle();
+      expect(series.first.start!.dateTime, at(3, 14).toUtc());
+      expect(series.last.start!.dateTime!.toLocal(), at(10, 17));
+      expect(find.textContaining('Déplacé'), findsOneWidget);
+      expect(find.text('Annuler'), findsNothing);
     });
 
     testWidgets('a second finger does not zoom under it', (tester) async {

@@ -1500,4 +1500,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get showLessAllDay => 'Show fewer all-day events';
+
+  @override
+  String get conflictBothGone =>
+      'Moved on this device, moved or deleted on the server';
 }

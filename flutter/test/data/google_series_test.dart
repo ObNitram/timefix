@@ -190,6 +190,62 @@ void main() {
     });
   });
 
+  group('the scopes that can save an instance moved', () {
+    const all = RecurrenceScope.values;
+    const notAll = [RecurrenceScope.thisEvent, RecurrenceScope.thisAndFollowing];
+
+    test('depend on the rule, that only Google knows', () async {
+      stored('S').recurrence = ['RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR'];
+      await sync.syncGoogleCalendar(cal);
+      final o = await week(2);
+      expect(await events.scopesFor(o, moved(o, hour: 11)), all);
+      expect(await events.scopesFor(o, moved(o, hour: 9, days: 1)), all);
+      expect(await events.scopesFor(o, moved(o, hour: 9, days: 8)), [RecurrenceScope.thisEvent]);
+      stored('S').recurrence = ['RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'];
+      expect(await events.scopesFor(o, moved(o, hour: 9, days: 1)), notAll);
+      final first = await week(0);
+      expect(await events.scopesFor(first, moved(first, hour: 9, days: 1)), [RecurrenceScope.thisEvent]);
+    });
+
+    test('are all offered when Google does not answer', () async {
+      final o = await week(2);
+      google.events[primary]!.clear();
+      expect(await events.scopesFor(o, moved(o, hour: 9, days: 1)), all);
+    });
+  });
+
+  group('another time zone', () {
+    /// 9:00 in Paris becomes 9:00 in New York.
+    CalendarEvent abroad(EventOccurrence o) {
+      final d = dayInParis(o.start);
+      final start = DateTime.fromMillisecondsSinceEpoch(
+          tz.TZDateTime(tz.getLocation('America/New_York'), d.year, d.month, d.day, 9).millisecondsSinceEpoch);
+      return o.event.copyWith(
+          start: start, end: start.add(const Duration(hours: 1)), timeZone: 'America/New_York');
+    }
+
+    /// Monday 26 October, 9:00 in New York is 14:00 in Paris: only Europe has
+    /// changed its clocks.
+    List<String> moved(int from) => [
+          for (var n = 0; n < 8; n++) '$n ${n < from ? 9 : n == 3 ? 14 : 15}h Team',
+        ];
+
+    test('for a whole series', () async {
+      final o = await week(2);
+      await events.update(original: o, edited: abroad(o), scope: RecurrenceScope.all);
+      expect(await agenda(), moved(0));
+      expect(stored('S').start!.timeZone, 'America/New_York');
+    });
+
+    test('for this instance and the following ones', () async {
+      final o = await week(2);
+      await events.update(original: o, edited: abroad(o), scope: RecurrenceScope.thisAndFollowing);
+      expect(await agenda(), moved(2));
+      expect(google.events[primary]!.last.start!.timeZone, 'America/New_York');
+      expect(stored('S').start!.timeZone, zone);
+    });
+  });
+
   group('this instance and the following ones', () {
     test('become a new series', () async {
       await repo.setLocalReminders('${cal.id}|series|S', const [Reminder(10, ReminderType.alarm)]);

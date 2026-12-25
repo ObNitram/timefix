@@ -127,7 +127,8 @@ mixin _SourceForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   bool _busy = false;
   String? _error;
 
-  Future<void> _connect(Future<CalendarSource> Function(SyncService sync) add) async {
+  Future<void> _connect(
+      Future<CalendarSource> Function(SyncService sync, bool Function() isCancelled) add) async {
     final sync = ref.read(syncServiceProvider);
     final revision = ref.read(dataRevisionProvider.notifier);
     final attempt = ++_attempt;
@@ -138,15 +139,13 @@ mixin _SourceForm<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     CalendarSource? added;
     Object? error;
     try {
-      added = await add(sync);
+      added = await add(sync, () => !mounted || attempt != _attempt);
     } catch (e) {
       error = e;
     }
     if (!mounted || attempt != _attempt) {
-      if (added != null) {
-        await sync.removeSource(added);
-        revision.bump();
-      }
+      if (added != null) await sync.removeSource(added);
+      revision.bump();
       return;
     }
     // The account may have been saved even if its first download failed.
@@ -223,7 +222,7 @@ class _IcalSubscriptionScreenState extends ConsumerState<IcalSubscriptionScreen>
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
-    _connect((sync) => sync.addIcalSubscription(url: _url.text, name: _name.text, color: _color));
+    _connect((sync, _) => sync.addIcalSubscription(url: _url.text, name: _name.text, color: _color));
   }
 
   String? _checkUrl(String? value) {
@@ -317,10 +316,11 @@ class _CalDavAccountScreenState extends ConsumerState<CalDavAccountScreen> with 
       setState(() => _error = context.l10n.alreadyConnected);
       return;
     }
-    _connect((sync) => sync.addCalDavAccount(
+    _connect((sync, isCancelled) => sync.addCalDavAccount(
           serverUrl: _url.text,
           username: _username.text,
           password: _password.text,
+          isCancelled: isCancelled,
         ));
   }
 

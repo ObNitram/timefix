@@ -890,5 +890,6 @@
     }
   },
   "showMoreAllDay": "Afficher tous les événements de la journée",
-  "showLessAllDay": "Afficher moins d'événements de la journée"
+  "showLessAllDay": "Afficher moins d'événements de la journée",
+  "conflictBothGone": "Déplacé sur cet appareil, déplacé ou supprimé sur le serveur"
 }

@@ -47,6 +47,11 @@ void main() {
           recurrenceId: slot,
           recurrenceIdIsDate: master.allDay);
 
+  CalendarEvent followingSeries(CalendarEvent master, DateTime occurrenceStart, CalendarEvent edited) =>
+      splitSeries(master: master, overrides: const [], occurrenceStart: occurrenceStart, edited: edited)
+          .following
+          .master;
+
   group('rruleMovedBy', () {
     test('weekly day follows the move', () {
       expect(rruleMovedBy('FREQ=WEEKLY;BYDAY=MO', monday, tuesday), 'FREQ=WEEKLY;BYDAY=TU');
@@ -80,6 +85,22 @@ void main() {
           'FREQ=MONTHLY;BYMONTHDAY=-2');
       expect(rruleMovedBy('FREQ=YEARLY;BYMONTH=5;BYDAY=-1SU', DateTime(2026, 5, 31), DateTime(2026, 6, 1)),
           'FREQ=YEARLY;BYMONTH=6;BYDAY=1MO');
+    });
+
+    test('moved to a fifth weekday, that most months do not have: it is the last one', () {
+      for (final (rule, from, to, moved) in [
+        ('FREQ=MONTHLY;BYDAY=1SU', DateTime(2026, 11, 1), DateTime(2026, 10, 31), 'FREQ=MONTHLY;BYDAY=-1SA'),
+        ('FREQ=MONTHLY;BYDAY=4TH', DateTime(2026, 5, 28), DateTime(2026, 5, 30), 'FREQ=MONTHLY;BYDAY=-1SA'),
+        ('FREQ=MONTHLY;BYDAY=1MO', DateTime(2026, 9, 7), DateTime(2026, 8, 31), 'FREQ=MONTHLY;BYDAY=-1MO'),
+        ('FREQ=MONTHLY;BYDAY=TH;BYSETPOS=4', DateTime(2026, 5, 28), DateTime(2026, 5, 30),
+          'FREQ=MONTHLY;BYDAY=SA;BYSETPOS=-1'),
+        // Counted from the end, it is the first one.
+        ('FREQ=MONTHLY;BYDAY=-4SU', DateTime(2026, 11, 8), DateTime(2026, 11, 1), 'FREQ=MONTHLY;BYDAY=1SU'),
+        // What the user wanted.
+        ('FREQ=MONTHLY;BYDAY=5FR', DateTime(2026, 10, 30), DateTime(2026, 10, 29), 'FREQ=MONTHLY;BYDAY=5TH'),
+      ]) {
+        expect(rruleMovedBy(rule, from, to), moved, reason: '$rule moved to $to');
+      }
     });
 
     test('a move the rule cannot express leaves it alone', () {
@@ -375,6 +396,90 @@ void main() {
       expect((parts.master.isRecurring, parts.master.start), (false, third));
       expect([parts.master.exdates, parts.overrides], [isEmpty, isEmpty]);
     });
+  });
+
+  group('a series made shorter forgets what was changed after its new end,', () {
+    final range = (DateTime(2026, 11), DateTime(2027));
+    final master = series('FREQ=WEEKLY;BYDAY=MO', exdates: [DateTime(2026, 11, 9, 9), DateTime(2026, 12, 7, 9)])
+        .copyWith(rdates: [DateTime(2026, 11, 12, 9), DateTime(2026, 12, 10, 9)]);
+    final overrides = [
+      override(master, DateTime(2026, 11, 16, 9), title: 'Kept', start: DateTime(2026, 11, 17, 9)),
+      override(master, DateTime(2026, 11, 30, 9), title: 'Gone', start: DateTime(2026, 11, 18, 9)),
+    ];
+
+    test('with an end date', () {
+      final whole = editWholeSeries(
+          master: master, overrides: overrides, occurrenceStart: monday,
+          edited: master.copyWith(rrule: 'FREQ=WEEKLY;BYDAY=MO;UNTIL=20261124T000000Z'));
+      expect([for (final o in whole.overrides) o.title], ['Kept']);
+      expect(whole.master.exdates, [DateTime(2026, 11, 9, 9)]);
+      expect(starts(whole.master, range.$1, range.$2),
+          [monday, DateTime(2026, 11, 12, 9), DateTime(2026, 11, 16, 9), DateTime(2026, 11, 23, 9)]);
+
+      final slot = DateTime(2026, 11, 16, 9);
+      final parts = splitSeries(
+          master: master, overrides: overrides, occurrenceStart: slot,
+          edited: movedTo(master, slot).copyWith(rrule: 'FREQ=WEEKLY;BYDAY=MO;UNTIL=20261124T000000Z'));
+      expect([for (final o in parts.following.overrides) o.title], ['Kept']);
+      expect(starts(parts.following.master, range.$1, range.$2), [slot, DateTime(2026, 11, 23, 9)]);
+    });
+
+    test('with a number of occurrences', () {
+      final whole = editWholeSeries(
+          master: master, overrides: overrides, occurrenceStart: monday,
+          edited: master.copyWith(rrule: 'FREQ=WEEKLY;BYDAY=MO;COUNT=4'));
+      expect([for (final o in whole.overrides) o.title], ['Kept']);
+      expect(whole.master.exdates, [DateTime(2026, 11, 9, 9)]);
+    });
+
+    test('but not one made longer', () {
+      final short = master.copyWith(rrule: 'FREQ=WEEKLY;BYDAY=MO;UNTIL=20261124T000000Z', rdates: [
+        DateTime(2026, 12, 10, 9),
+      ]);
+      final whole = editWholeSeries(
+          master: short, overrides: overrides, occurrenceStart: monday,
+          edited: short.copyWith(rrule: 'FREQ=WEEKLY;BYDAY=MO'));
+      expect([for (final o in whole.overrides) o.title], ['Kept', 'Gone']);
+      expect(whole.master.rdates, short.rdates);
+    });
+  });
+
+  group('"this and following" is only for a move that keeps the next occurrences:', () {
+    bool keeps(CalendarEvent master, DateTime from, DateTime to) =>
+        splitKeepsNext(master, from, movedTo(master, to));
+
+    test('every other week', () {
+      final master = series('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH');
+      final thursday = DateTime(2026, 11, 19, 9);
+      // To the week in between, whose Mondays and Thursdays are not dates of
+      // the series.
+      expect(keeps(master, thursday, DateTime(2026, 11, 23, 9)), isFalse);
+      expect(keeps(master, monday, DateTime(2026, 11, 1, 9)), isFalse);
+      expect(keeps(master, thursday, DateTime(2026, 11, 20, 9)), isTrue);
+      expect(keeps(master, thursday, DateTime(2026, 11, 19, 14)), isTrue);
+    });
+
+    test('beyond the next occurrence', () {
+      final master = series('FREQ=WEEKLY;BYDAY=MO,TH');
+      expect(keeps(master, DateTime(2026, 11, 9, 9), DateTime(2026, 11, 16, 9)), isFalse);
+      expect(keeps(master, DateTime(2026, 11, 9, 9), DateTime(2026, 11, 10, 9)), isTrue);
+    });
+
+    test('a date added to the series says nothing about the next ones', () {
+      final added = DateTime(2026, 11, 20, 9);
+      final master = series('FREQ=WEEKLY').copyWith(rdates: [added]);
+      expect(keeps(master, added, added), isFalse);
+      expect(keeps(master, DateTime(2026, 11, 16, 9), DateTime(2026, 11, 17, 9)), isTrue);
+    });
+  });
+
+  test('a date added after the end of the rule is deleted with those that follow it, not the rule', () {
+    final master = series('FREQ=WEEKLY;BYDAY=MO;COUNT=2')
+        .copyWith(rdates: [DateTime(2026, 11, 20, 9), DateTime(2026, 11, 27, 9)]);
+    final ended = endSeriesBefore(
+        master: master, overrides: const [], occurrenceStart: DateTime(2026, 11, 20, 9));
+    expect(starts(ended.master, DateTime(2026, 11), DateTime(2027)), [monday, DateTime(2026, 11, 9, 9)]);
+    expect(ended.master.rrule, master.rrule);
   });
 
   test('dates added to a series follow it', () {

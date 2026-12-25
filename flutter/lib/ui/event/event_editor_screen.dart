@@ -92,6 +92,7 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
   /// Whether the last build knew about unsaved changes.
   bool _builtDirty = false;
   bool _saving = false;
+  bool _asking = false;
 
   /// Id of a new event, chosen once so that saving twice cannot create two.
   late final String _newEventId = ref.read(eventServiceProvider).newEventId();
@@ -352,12 +353,15 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     RecurrenceScope? scope;
     if (occurrence != null && occurrence.event.isPartOfSeries) {
       final ruleChanged = draft.rrule != _initial.rrule || !listEquals(draft.rdates, _initial.rdates);
-      final s = await askRecurrenceScope(
-        context,
-        title: l10n.editRecurringTitle,
-        confirmLabel: l10n.ok,
-        options: editScopes(occurrence, edited, ruleChanged: ruleChanged),
-      );
+      var options = const [RecurrenceScope.thisAndFollowing, RecurrenceScope.all];
+      if (!ruleChanged) {
+        setState(() => _asking = true); // Google may be slow to give the rule.
+        options = await service.scopesFor(occurrence, edited);
+        if (!mounted) return;
+        setState(() => _asking = false);
+      }
+      final s = await askRecurrenceScope(context,
+          title: l10n.editRecurringTitle, confirmLabel: l10n.ok, options: options);
       if (s == null) return;
       scope = s;
     }
@@ -490,8 +494,8 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: FilledButton(
-                onPressed: calendar == null || _saving || error ? null : () => _save(calendar.id),
-                child: _saving
+                onPressed: calendar == null || _saving || _asking || error ? null : () => _save(calendar.id),
+                child: _saving || _asking
                     ? const SizedBox(
                         width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : Text(l10n.save),

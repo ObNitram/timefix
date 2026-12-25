@@ -68,6 +68,7 @@ Future<ProviderContainer> openApp(
   WidgetTester tester, {
   CalendarViewMode view = CalendarViewMode.schedule,
   CalendarRepository? repository,
+  FakeGoogleGateway? google,
   TestClock? clock,
   Size size = phoneSize,
   double textScale = 1,
@@ -89,6 +90,7 @@ Future<ProviderContainer> openApp(
   final time = clock ?? TestClock(DateTime(2026, 11, 10, 11, 20));
   await tester.pumpWidget(await buildTestApp(
     repository: repository ?? await seededRepository(today: testToday),
+    google: google,
     prefs: {'viewMode': view.name, ...prefs},
     overrides: [clockProvider.overrideWithValue(() => time.now), ...overrides],
   ));

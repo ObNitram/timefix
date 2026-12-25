@@ -463,12 +463,14 @@ class CalDavClient {
     return r.response.headers['etag'];
   }
 
-  Future<void> delete(Uri url, {String? ifMatch}) async {
+  /// Deletes a resource; false when there was none any more.
+  Future<bool> delete(Uri url, {String? ifMatch}) async {
     final r = await _send('DELETE', url, headers: {'If-Match': ?ifMatch});
     final code = r.response.statusCode;
     if (code == 412) throw CalDavConflictException();
-    if (code == 404 || code == 410) return; // already gone
+    if (code == 404 || code == 410) return false;
     if (code != 200 && code != 204) throw CalDavException('DELETE $code', statusCode: code);
+    return true;
   }
 
   // ---------------------------------------------------------------------------

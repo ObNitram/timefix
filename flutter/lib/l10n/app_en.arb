@@ -411,5 +411,6 @@
     }
   },
   "showMoreAllDay": "Show all all-day events",
-  "showLessAllDay": "Show fewer all-day events"
+  "showLessAllDay": "Show fewer all-day events",
+  "conflictBothGone": "Moved on this device, moved or deleted on the server"
 }

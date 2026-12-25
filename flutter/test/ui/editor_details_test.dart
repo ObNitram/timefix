@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timefix/core/colors.dart';
 import 'package:timefix/data/caldav/pending_changes.dart';
 import 'package:timefix/data/calendar_repository.dart';
+import 'package:timefix/data/event_service.dart';
 import 'package:timefix/domain/models.dart';
 import 'package:timefix/state/providers.dart';
 import 'package:timefix/ui/event/event_details_screen.dart';
@@ -10,6 +13,21 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import 'harness.dart';
+
+/// Deletes when [answer] is completed.
+class _SlowService implements EventService {
+  final answer = Completer<SaveOutcome>();
+  var deletions = 0;
+
+  @override
+  Future<SaveOutcome> delete(EventOccurrence occurrence, {RecurrenceScope? scope}) {
+    deletions++;
+    return answer.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   setUpAll(tzdata.initializeTimeZones);
@@ -68,6 +86,25 @@ void main() {
     expect(find.byType(EventDetailsScreen), findsNothing);
     // Saved by the user: nothing to warn about.
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('nothing else can be done while the event is being deleted', (tester) async {
+    final service = _SlowService();
+    final repo = await phoneRepository([event()]);
+    await pumpApp(tester, repository: repo, overrides: [eventServiceProvider.overrideWithValue(service)]);
+    await openScreen(tester, EventDetailsScreen(occurrence: await occurrenceOf(repo, 'e')));
+    await tap(tester, find.byTooltip('Supprimer'));
+    await tester.tap(find.widgetWithText(TextButton, 'Supprimer'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    for (final icon in [Icons.edit_outlined, Icons.delete_outline]) {
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, icon)).onPressed, isNull);
+    }
+    service.answer.complete(SaveOutcome.saved);
+    await tester.pumpAndSettle();
+    expect(find.byType(EventDetailsScreen), findsNothing);
+    expect(service.deletions, 1);
   });
 
   testWidgets('the details follow the changes made by a synchronisation', (tester) async {

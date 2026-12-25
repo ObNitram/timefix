@@ -1,3 +1,4 @@
+import '../core/date_utils.dart';
 import '../core/time_zone.dart';
 import '../domain/models.dart';
 import '../domain/reminders.dart';
@@ -60,6 +61,33 @@ class EventService {
     if (event.recurringRemoteId == null) return null;
     final (cal, source) = await _calendarAndSource(event.calendarId);
     return _google.seriesOf(event, cal, source);
+  }
+
+  /// The scopes that can save [edited], the new version of the occurrence
+  /// [original] of a series whose rule was not changed: the rule cannot always
+  /// follow an occurrence moved to another day.
+  Future<List<RecurrenceScope>> scopesFor(EventOccurrence original, CalendarEvent edited) async {
+    var (series, start) = (original.event, original.start);
+    if (series.recurringRemoteId != null) {
+      // Only Google knows the rule.
+      if (daysBetween(original.start, edited.start) == 0) return RecurrenceScope.values;
+      try {
+        final found = await googleSeriesOf(series).timeout(const Duration(seconds: 5));
+        if (found == null) return RecurrenceScope.values;
+        (start, edited) = GoogleEventWriter.seriesEdit(found, original, edited);
+        series = found;
+      } catch (_) {
+        return RecurrenceScope.values; // Saving will tell what is wrong.
+      }
+    }
+    final whole = seriesCanFollow(series, start, edited);
+    return [
+      RecurrenceScope.thisEvent,
+      // From the first occurrence, it is the whole series.
+      if (start.isAfter(series.start) ? splitKeepsNext(series, start, edited) : whole)
+        RecurrenceScope.thisAndFollowing,
+      if (whole) RecurrenceScope.all,
+    ];
   }
 
   /// Creates a new event.

@@ -2285,6 +2285,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Afficher moins d\'événements de la journée'**
   String get showLessAllDay;
+
+  /// No description provided for @conflictBothGone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déplacé sur cet appareil, déplacé ou supprimé sur le serveur'**
+  String get conflictBothGone;
 }
 
 class _AppLocalizationsDelegate

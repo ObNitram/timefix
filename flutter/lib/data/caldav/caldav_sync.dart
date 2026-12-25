@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
@@ -46,12 +47,24 @@ class PartialSyncException implements Exception {
 /// download never touches a resource with a change waiting, nor one written
 /// while it was running.
 class CalDavSync {
-  CalDavSync({required this.repository, required this.connect});
+  CalDavSync({required this.repository, required this.connect, this.onLateAnswer});
 
   final CalendarRepository repository;
 
   /// Client for an account, with its stored password.
   final Future<CalDavClient> Function(CalendarSource source) connect;
+
+  /// Called when a change that [commit] reported as waiting was sent after all
+  /// (or refused).
+  final void Function()? onLateAnswer;
+
+  /// Longest time an edit waits for the server: the change is already safe on
+  /// this device.
+  Duration patience = const Duration(seconds: 3);
+
+  /// Calendars whose server is slower than that: the edits made meanwhile do
+  /// not wait at all.
+  final _slow = <String>{};
 
   /// Resources downloaded per request.
   static const _chunk = 50;
@@ -166,7 +179,8 @@ class CalDavSync {
   /// its resources with the server.
   static Future<void> _compareAllNextTime(ResourceTransaction txn, String calendarId) async {
     final markers = await txn.markers(calendarId);
-    if (markers?.ctag != null) await txn.setMarkers(calendarId, (ctag: '', syncToken: null));
+    if (markers?.ctag == null) return;
+    await txn.setMarkers(calendarId, (ctag: '', syncToken: null, sent: markers!.sent));
   }
 
   // ---------------------------------------------------------------------------
@@ -178,7 +192,9 @@ class CalDavSync {
   ///
   /// Throws [CalDavConflictException] when the event was changed elsewhere, or
   /// the error of the server when it refuses the change: the operation is then
-  /// undone as a whole, and this device has the current version.
+  /// undone as a whole, and this device has the current version. After
+  /// [patience], the operation goes on alone and follows the rules of
+  /// [sendPending].
   Future<SaveOutcome> commit(List<ResourceEdit> edits) async {
     final version = 'local:${_uuid.v4()}';
     final previous = await repository.resourceTransaction((txn) async {
@@ -191,14 +207,51 @@ class CalDavSync {
         // Downloaded or edited since the new content was computed.
         if (!e.isNew && states[i].resource?.ics != e.from) throw CalDavConflictException();
       }
+      for (final (i, e) in edits.indexed) {
+        if (e.ics == null && (states[i].pending?.neverSent ?? false)) {
+          await _replaceInQueue(txn, e.ref, created);
+        }
+      }
       await txn.write([
         for (final (i, e) in edits.indexed)
           _edited(states[i], e.ics, version, createdWith: e.isNew ? const [] : created),
       ]);
       return states;
     });
-    if (previous.any((s) => s.pending != null)) return _sendQueued([for (final e in edits) e.ref]);
+    final calendars = {for (final e in edits) e.ref.calendarId};
+    if (calendars.any(_slow.contains)) return SaveOutcome.savedOffline;
+    final attempt = _Attempt();
+    final sending = previous.any((s) => s.pending != null)
+        ? _sendQueued([for (final e in edits) e.ref])
+        : _sendNow(edits, previous, version, attempt);
+    return sending.timeout(patience, onTimeout: () {
+      // The user has to know, even a bit later.
+      if (attempt.undoing) return sending;
+      attempt.late = true;
+      unawaited(_finishLater(sending, calendars));
+      return SaveOutcome.savedOffline;
+    });
+  }
 
+  /// Waits for the end of [sending], which the user does not wait for.
+  Future<void> _finishLater(Future<SaveOutcome> sending, Set<String> calendars) async {
+    _slow.addAll(calendars);
+    try {
+      final outcome = await sending;
+      _slow.removeAll(calendars);
+      // The edits made meanwhile.
+      if (outcome == SaveOutcome.saved) await _sendWaiting(calendars);
+    } catch (_) {
+      // The change stays in the queue.
+    } finally {
+      _slow.removeAll(calendars);
+      onLateAnswer?.call();
+    }
+  }
+
+  /// Sends [edits], which nothing in the queue depends on.
+  Future<SaveOutcome> _sendNow(List<ResourceEdit> edits, List<ResourceState> previous, String version,
+      _Attempt attempt) async {
     final clients = <String, CalDavClient>{};
     try {
       for (final (i, edit) in edits.indexed) {
@@ -210,7 +263,8 @@ class CalDavSync {
           await repository.recordSync(source.id, error: '$e');
           return SaveOutcome.savedOffline;
         } catch (e) {
-          if (isNetworkError(e) || isTemporaryError(e)) return SaveOutcome.savedOffline;
+          if (attempt.late || isNetworkError(e) || isTemporaryError(e)) return SaveOutcome.savedOffline;
+          attempt.undoing = true;
           await _undo(edits, previous, version, i, clients);
           rethrow;
         }
@@ -219,7 +273,11 @@ class CalDavSync {
             break;
           case _Sent.kept:
             return SaveOutcome.savedOffline;
+          case _Sent.conflict when attempt.late:
+            await _keepConflict(edit.ref, answer.theirs);
+            return SaveOutcome.savedOffline;
           case _Sent.conflict:
+            attempt.undoing = true;
             await _undo(edits, previous, version, i, clients, serverState: _asOnServer(edit.ref, answer.theirs));
             throw CalDavConflictException();
         }
@@ -236,7 +294,13 @@ class CalDavSync {
   /// queue, and not undone, since they hold work saved earlier. An error is
   /// reported by the next synchronisation.
   Future<SaveOutcome> _sendQueued(List<ResourceRef> refs) async {
-    for (final id in {for (final ref in refs) ref.calendarId}) {
+    await _sendWaiting({for (final ref in refs) ref.calendarId});
+    final waiting = {for (final c in await repository.pendingChanges()) c.ref};
+    return refs.any(waiting.contains) ? SaveOutcome.savedOffline : SaveOutcome.saved;
+  }
+
+  Future<void> _sendWaiting(Set<String> calendarIds) async {
+    for (final id in calendarIds) {
       try {
         await _withClient(id, (client) => sendPending({id}, client, (_, _) {}));
       } on CalDavAuthException catch (e) {
@@ -245,8 +309,6 @@ class CalDavSync {
         if (!isNetworkError(e)) rethrow;
       }
     }
-    final waiting = {for (final c in await repository.pendingChanges()) c.ref};
-    return refs.any(waiting.contains) ? SaveOutcome.savedOffline : SaveOutcome.saved;
   }
 
   /// Deletes a resource that [commit] has just created.
@@ -261,9 +323,7 @@ class CalDavSync {
       {List<ResourceRef> createdWith = const []}) {
     final ref = old.ref;
     final pending = old.pending;
-    if (ics == null && pending != null && pending.isNew && pending.sent.isEmpty) {
-      return ResourceState(ref); // The server never heard of it.
-    }
+    if (ics == null && (pending?.neverSent ?? false)) return ResourceState(ref);
     final events = ics == null ? const <CalendarEvent>[] : readEvents(ref, ics, version);
     final shown = events.isEmpty ? old.events : events;
     final main = shown.where((e) => e.recurrenceId == null).firstOrNull ?? shown.firstOrNull;
@@ -277,7 +337,7 @@ class CalDavSync {
         deleted: ics == null,
         isNew: pending?.isNew ?? old.resource == null,
         baseEtag: pending == null ? old.resource?.version : pending.baseEtag,
-        sent: [...?pending?.sent, if (ics != null && !(pending?.conflict ?? false)) ics],
+        sent: pending?.sent ?? const [],
         createdWith: {...?pending?.createdWith, ...createdWith}.toList(),
         title: main?.title ?? pending?.title ?? '',
         start: main?.start ?? pending?.start,
@@ -323,38 +383,88 @@ class CalDavSync {
   /// the change is then still waiting.
   Future<({_Sent result, CalDavObject? theirs})> _send(CalDavClient client, ResourceRef ref) =>
       (_sending[ref.calendarId] ??= AsyncLock()).run(() async {
-        final state = await _read(ref);
+        await _loadOwner(ref.calendarId);
+        // Read and marked as sent at once: an event deleted in between would be
+        // created on the server.
+        final state = await repository.resourceTransaction((txn) async {
+          final state = await txn.read(ref);
+          await _changePendingIn(
+              txn,
+              ref,
+              (p) => p.conflict || p.timesSent(state.content) > 1
+                  ? p
+                  : p.withSent([...p.sent, state.content]));
+          return state;
+        });
         final pending = state.pending;
         if (pending == null) return (result: _Sent.done, theirs: null);
         if (pending.conflict) return (result: _Sent.kept, theirs: null);
-        final ics = state.resource?.ics;
-        final sentBefore = pending.sent.where((s) => s != ics).toList();
-        if (ics != null && !pending.sent.contains(ics)) await _recordSent(ref, [...pending.sent, ics]);
         try {
-          return await _sendContent(client, state, sentBefore);
+          return await _sendContent(client, state);
         } catch (e) {
-          if (ics != null && wasNeverSent(e)) await _recordSent(ref, sentBefore);
+          // Only this time: an earlier attempt with the same content may have
+          // arrived.
+          if (wasNeverSent(e)) {
+            await _changePending(ref, (p) => p.withSent([...p.sent]..remove(state.content)));
+          }
           rethrow;
         }
       });
 
-  Future<void> _recordSent(ResourceRef ref, List<String> sent) =>
-      repository.resourceTransaction((txn) async {
-        final state = await txn.read(ref);
-        if (state.pending case final pending?) {
-          await txn.write([
-            ResourceState(ref,
-                resource: state.resource, events: state.events, pending: pending.withSent(sent)),
-          ]);
-        }
-      });
+  Future<void> _changePending(ResourceRef ref, PendingChange Function(PendingChange pending) change) =>
+      repository.resourceTransaction((txn) => _changePendingIn(txn, ref, change));
 
-  Future<({_Sent result, CalDavObject? theirs})> _sendContent(
-      CalDavClient client, ResourceState state, List<String> sentBefore) async {
+  static Future<void> _changePendingIn(ResourceTransaction txn, ResourceRef ref,
+      PendingChange Function(PendingChange pending) change) async {
+    final state = await txn.read(ref);
+    if (state.pending case final pending?) {
+      await txn.write([
+        ResourceState(ref, resource: state.resource, events: state.events, pending: change(pending)),
+      ]);
+    }
+  }
+
+  /// The new resource [gone] will never be sent. What waited for it now waits
+  /// for [by], where its events went.
+  static Future<void> _replaceInQueue(
+      ResourceTransaction txn, ResourceRef gone, List<ResourceRef> by) async {
+    for (final other in await txn.pendingChanges()) {
+      if (!other.createdWith.contains(gone)) continue;
+      await _changePendingIn(
+          txn, other.ref, (p) => p.withCreatedWith([...p.createdWith.where((r) => r != gone), ...by]));
+    }
+  }
+
+  /// Sends the content of [state]. Its `pending.sent` tells what the earlier
+  /// attempts may have done.
+  Future<({_Sent result, CalDavObject? theirs})> _sendContent(CalDavClient client, ResourceState state) async {
     final url = Uri.parse(state.ref.href);
     final ics = state.resource?.ics;
-    var isNew = state.pending!.isNew;
-    var base = state.pending!.baseEtag;
+    final pending = state.pending!;
+
+    // The change still waiting. Null when it was sent in the meantime: the
+    // background refresh and the app may do it at the same time.
+    Future<PendingChange?> stillWaiting() async {
+      final now = (await _read(state.ref)).pending;
+      return now != null && now.hasSameBase(pending) ? now : null;
+    }
+
+    // The server refused, and has [theirs] ([same] when that is what it was
+    // sent).
+    Future<({_Sent result, CalDavObject? theirs})> refused(CalDavObject? theirs, {required bool same}) async {
+      if (await stillWaiting() case final now?) {
+        // The same change made by someone else is fine, except for an event
+        // moved or cut: its other half, already sent, would now exist twice.
+        final isOurs = same &&
+            (pending.isNew || pending.createdWith.isEmpty || now.timesSent(state.content) > 1);
+        if (!isOurs) return (result: _Sent.conflict, theirs: theirs);
+        await _accepted(state, theirs, etag: theirs?.etag);
+      }
+      return (result: _Sent.done, theirs: null);
+    }
+
+    var isNew = pending.isNew;
+    var base = pending.baseEtag;
     for (var attempt = 0;; attempt++) {
       try {
         if (ics != null) {
@@ -365,7 +475,7 @@ class CalDavSync {
           return (result: _Sent.done, theirs: null);
         }
         if (!isNew) {
-          await client.delete(url, ifMatch: base);
+          if (!await client.delete(url, ifMatch: base)) return await refused(null, same: true);
           await _accepted(state, null);
           return (result: _Sent.done, theirs: null);
         }
@@ -374,16 +484,11 @@ class CalDavSync {
         // Changed elsewhere, or by an earlier attempt that got no answer.
       }
       final theirs = await client.get(url);
-      if (ics == null && theirs == null) {
-        await _accepted(state, null);
-        return (result: _Sent.done, theirs: null);
+      if (ics == null || theirs == null ? ics == null && theirs == null : _sameEvents(theirs.data, ics)) {
+        return refused(theirs, same: true);
       }
-      if (ics != null && theirs != null && _sameEvents(theirs.data, ics)) {
-        await _accepted(state, theirs, etag: theirs.etag);
-        return (result: _Sent.done, theirs: null);
-      }
-      final ours = theirs == null ? isNew : sentBefore.any((s) => _sameText(s, theirs.data));
-      if (!ours || attempt >= 2) return (result: _Sent.conflict, theirs: theirs);
+      final ours = theirs == null ? isNew : pending.sent.any((s) => _sameText(s, theirs.data));
+      if (!ours || attempt >= 2 || await stillWaiting() == null) return refused(theirs, same: false);
       isNew = theirs == null;
       base = theirs?.etag;
     }
@@ -395,15 +500,38 @@ class CalDavSync {
         final ref = sent.ref;
         final now = await txn.read(ref);
         final pending = now.pending;
-        if (pending == null) return;
+        final markers = await txn.markers(ref.calendarId);
+        if (markers == null) return; // The account was removed.
+        await txn.setMarkers(ref.calendarId,
+            (ctag: markers.ctag, syncToken: markers.syncToken, sent: {...markers.sent, ref.href}));
+        ResourceState accepted() => _asOnServer(
+            ref,
+            CalDavObject(
+              url: Uri.parse(ref.href),
+              etag: etag ?? stored?.etag,
+              data: stored?.data ?? sent.content,
+            ));
+        if (pending == null) {
+          // Sent and then deleted by the app, while the background refresh was
+          // creating it again (or the reverse).
+          if (now.resource == null && sent.resource != null) {
+            await txn.write([_deletionOf(accepted())]);
+          }
+          return;
+        }
         final version = sent.resource?.version;
         if (now.resource?.version != version) {
           // Changed again meanwhile: that change now applies to this version.
+          // Unless it was already sent too (by the background refresh or by
+          // the app), and this answer comes late.
+          if (!pending.hasSameBase(sent.pending!)) return;
           await txn.write([
             ResourceState(ref,
                 resource: now.resource,
                 events: now.events,
-                pending: pending.basedOn(etag ?? stored?.etag, isNew: sent.resource == null)),
+                pending: pending
+                    .basedOn(etag ?? stored?.etag, isNew: sent.resource == null)
+                    .withSent([...pending.sent.where((s) => s != sent.content)])),
           ]);
           return;
         }
@@ -411,35 +539,19 @@ class CalDavSync {
           await txn.write([ResourceState(ref)]);
           return;
         }
-        final accepted = _asOnServer(
-            ref,
-            CalDavObject(
-              url: Uri.parse(ref.href),
-              etag: etag ?? stored?.etag,
-              data: stored?.data ?? now.resource!.ics,
-            ));
+        final result = accepted();
         await txn.write([
           ResourceState(
             ref,
             resource: StoredResource(
-                ics: accepted.resource!.ics, version: accepted.resource!.version, sentAs: version),
-            events: accepted.events,
+                ics: result.resource!.ics, version: result.resource!.version, sentAs: version),
+            events: result.events,
           ),
         ]);
       });
 
   Future<void> _keepConflict(ResourceRef ref, CalDavObject? theirs) =>
-      repository.resourceTransaction((txn) async {
-        final state = await txn.read(ref);
-        if (state.pending case final pending?) {
-          await txn.write([
-            ResourceState(ref,
-                resource: state.resource,
-                events: state.events,
-                pending: pending.inConflict(theirs: theirs?.data, theirsEtag: theirs?.etag)),
-          ]);
-        }
-      });
+      _changePending(ref, (p) => p.inConflict(theirs: theirs?.data, theirsEtag: theirs?.etag));
 
   static List<String> _lines(String ics) =>
       [for (final l in IcsParser.unfold(ics)) if (l.trim().isNotEmpty) l.trimRight()];
@@ -496,7 +608,8 @@ class CalDavSync {
         } catch (e) {
           if (e is CalDavAuthException || isNetworkError(e)) rethrow;
           onError(change, e);
-          if (isTemporaryError(e)) continue;
+          // Not an answer of the server, or one that may change.
+          if (e is! CalDavException || isTemporaryError(e)) continue;
           // A refusal will not change by itself: the user must decide.
           try {
             await _keepConflict(change.ref, await client.get(Uri.parse(change.ref.href)));
@@ -514,8 +627,7 @@ class CalDavSync {
   /// the server's, or the server's is taken and the whole operation the change
   /// was part of is given up. The next synchronisation sends the result.
   Future<void> resolve(int id, {required bool keepMine}) async {
-    final pending = await repository.pendingChanges();
-    final change = pending.where((c) => c.id == id).firstOrNull;
+    final change = (await repository.pendingChanges()).where((c) => c.id == id).firstOrNull;
     if (change == null) return;
     final ref = change.ref;
     CalDavObject? theirs;
@@ -529,7 +641,7 @@ class CalDavSync {
         theirs = CalDavObject(url: Uri.parse(ref.href), etag: known!.theirsEtag, data: data);
       }
     }
-    await (keepMine ? _insist(ref, theirs) : _giveUp(change, theirs, pending));
+    await (keepMine ? _insist(ref, theirs) : _giveUp(change, theirs));
   }
 
   Future<void> _insist(ResourceRef ref, CalDavObject? theirs) =>
@@ -547,21 +659,49 @@ class CalDavSync {
         ]);
       });
 
-  Future<void> _giveUp(PendingChange change, CalDavObject? theirs, List<PendingChange> pending) =>
+  Future<void> _giveUp(PendingChange change, CalDavObject? theirs) =>
       repository.resourceTransaction((txn) async {
         await txn.write([_asOnServer(change.ref, theirs)]);
-        for (final ref in change.createdWith) {
-          final state = await txn.read(ref);
+        final copies = [...change.createdWith];
+        for (var i = 0; i < copies.length; i++) {
+          final state = await txn.read(copies[i]);
+          // A copy may have been moved or cut in turn.
+          copies.addAll(state.pending?.createdWith ?? const []);
           if (state.resource != null) await txn.write([_deletionOf(state)]);
         }
-        // An event moved or cut to make [change], whose own change waits for
-        // it: the next synchronisation downloads it as it was.
-        for (final other in pending.where((c) => c.createdWith.contains(change.ref))) {
-          final state = await txn.read(other.ref);
-          await txn.write([ResourceState(other.ref, events: state.events)]);
-          await _compareAllNextTime(txn, other.ref.calendarId);
-        }
+        await _restoreSources(txn, {change.ref});
       });
+
+  /// To call before [calendarIds] are removed from this device. An event moved
+  /// from another calendar to one of them and not sent yet would be deleted
+  /// everywhere: the move is given up. Returns the calendars that must be
+  /// synchronised to show these events again.
+  Future<Set<String>> releaseCalendars(Set<String> calendarIds) =>
+      repository.resourceTransaction((txn) async => _restoreSources(txn, {
+            for (final c in await txn.pendingChanges())
+              if (calendarIds.contains(c.ref.calendarId) && c.isNew && !c.deleted) c.ref,
+          }));
+
+  /// The new resources [gone] will never be sent. The events moved or cut to
+  /// make them are given back: the next synchronisation downloads them as they
+  /// were. Returns their calendars.
+  static Future<Set<String>> _restoreSources(ResourceTransaction txn, Set<ResourceRef> gone) async {
+    final calendars = <String>{};
+    for (final other in await txn.pendingChanges()) {
+      if (gone.contains(other.ref) || !other.createdWith.any(gone.contains)) continue;
+      if (other.isNew && !other.deleted) {
+        // Not on the server either: what is left of it is still to send.
+        await _changePendingIn(
+            txn, other.ref, (p) => p.withCreatedWith(p.createdWith.where((r) => !gone.contains(r))));
+        continue;
+      }
+      final state = await txn.read(other.ref);
+      await txn.write([ResourceState(other.ref, events: state.events)]);
+      await _compareAllNextTime(txn, other.ref.calendarId);
+      calendars.add(other.ref.calendarId);
+    }
+    return calendars;
+  }
 
   // ---------------------------------------------------------------------------
   // Changes made elsewhere
@@ -629,17 +769,20 @@ class CalDavSync {
   Future<void> _download(String calendarId, CalDavCalendar remote, CalDavClient client,
       void Function(Object error) onError, {bool all = false}) async {
     await _loadOwner(calendarId);
-    // Again when the user changed an event during the download.
+    // Again when an event changed here during the download, or when another
+    // download ended first (the background refresh and the app).
     for (var attempt = 0; attempt < 3; attempt++) {
-      final (stored, known) = await repository.resourceTransaction(
-          (txn) async => (await txn.markers(calendarId), await txn.versions(calendarId)));
+      final (stored, known, waiting) = await repository.resourceTransaction((txn) async => (
+            await txn.markers(calendarId),
+            await txn.versions(calendarId),
+            await txn.pendingHrefs(calendarId),
+          ));
       if (stored == null) return;
-      final markers = all ? (ctag: null, syncToken: null) : stored;
-      if (remote.ctag != null
+      final markers = all ? (ctag: null, syncToken: null, sent: const <String>{}) : stored;
+      final unchanged = remote.ctag != null
           ? remote.ctag == markers.ctag
-          : remote.syncToken != null && remote.syncToken == markers.syncToken) {
-        return;
-      }
+          : remote.syncToken != null && remote.syncToken == markers.syncToken;
+      if (unchanged && markers.sent.isEmpty) return;
       final delta = await _delta(remote, markers, known, client);
 
       var unreadable = 0;
@@ -655,15 +798,25 @@ class CalDavSync {
       }
 
       final complete = await repository.resourceTransaction((txn) async {
-        if (await txn.markers(calendarId) == null) return true;
+        final latest = await txn.markers(calendarId);
+        if (latest == null) return true;
+        if (latest.ctag != stored.ctag || latest.syncToken != stored.syncToken) return false;
         final current = await txn.versions(calendarId);
         final pending = await txn.pendingHrefs(calendarId);
+        final sentMeanwhile = {
+          ...latest.sent.difference(stored.sent),
+          ...waiting.difference(pending), // May have been sent before too.
+        };
         var complete = true;
         bool untouched(ResourceState next) {
           final href = next.ref.href;
           if (pending.contains(href)) return false; // Compared when it is sent.
           final now = current[href];
-          if (now == known[href] && current.containsKey(href) == known.containsKey(href)) return true;
+          // Deleted here meanwhile: the server gave it before that.
+          final gone = !current.containsKey(href) && sentMeanwhile.contains(href);
+          if (!gone && now == known[href] && current.containsKey(href) == known.containsKey(href)) {
+            return true;
+          }
           if (current.containsKey(href) ? now != next.resource?.version : next.resource != null) {
             complete = false;
           }
@@ -678,8 +831,8 @@ class CalDavSync {
           await txn.setMarkers(
               calendarId,
               delta.errors.isEmpty
-                  ? (ctag: remote.ctag ?? '', syncToken: delta.syncToken)
-                  : (ctag: '', syncToken: null));
+                  ? (ctag: remote.ctag ?? '', syncToken: delta.syncToken, sent: sentMeanwhile)
+                  : (ctag: '', syncToken: null, sent: sentMeanwhile));
         }
         return complete;
       });
@@ -721,7 +874,13 @@ class CalDavSync {
 
     final token = markers.syncToken;
     if (token != null && remote.syncToken != null) {
-      if (await client.changesSince(remote.url, token) case final changes?) {
+      final changes = await client.changesSince(remote.url, token);
+      final reported = {
+        for (final u in [...?changes?.etags.keys, ...?changes?.removed]) _key(u)
+      };
+      // When a change sent by this device is not reported, the server lost it
+      // (restored from a backup): the token is not reliable.
+      if (changes != null && markers.sent.every((href) => reported.contains(_key(Uri.parse(href))))) {
         delta
           ..syncToken = changes.syncToken
           ..removed.addAll({for (final u in changes.removed) ?delta.hrefs[_key(u)]});
@@ -805,6 +964,16 @@ class _Delta {
     final keys = {for (final u in listed) CalDavSync._key(u)};
     removed.addAll({for (final e in hrefs.entries) if (!keys.contains(e.key)) e.value});
   }
+}
+
+/// An operation being sent while the user waits.
+class _Attempt {
+  /// The user was told that the change is saved on this device: a refusal now
+  /// has to be shown as a conflict.
+  bool late = false;
+
+  /// It was refused, and is being undone.
+  bool undoing = false;
 }
 
 enum _Sent {

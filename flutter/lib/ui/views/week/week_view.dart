@@ -359,10 +359,10 @@ class _WeekViewState extends ConsumerState<WeekView>
     final edited = event.copyWith(start: block.start, end: block.end);
     var scope = RecurrenceScope.all;
     if (event.isPartOfSeries) {
+      final options = await service.scopesFor(occurrence, edited);
+      if (!mounted) return blocks.clear();
       final chosen = await askRecurrenceScope(context,
-          title: l10n.editRecurringTitle,
-          confirmLabel: l10n.ok,
-          options: editScopes(occurrence, edited));
+          title: l10n.editRecurringTitle, confirmLabel: l10n.ok, options: options);
       if (chosen == null) {
         blocks.clear();
         return;

@@ -59,6 +59,23 @@ void main() {
     expect(event.attendees, isEmpty);
   });
 
+  for (final upgraded in [true, false]) {
+    test('the events of a resource are found with an index (${upgraded ? 'upgraded' : 'new'} database)', () async {
+      final path = p.join(dir.path, 'index.db');
+      if (upgraded) {
+        final old = await databaseFactoryFfi.openDatabase(path,
+            options: OpenDatabaseOptions(version: 3, onCreate: (db, _) => _createV3(db)));
+        await old.close();
+      }
+      await (await SqliteCalendarRepository.open(factory: databaseFactoryFfi, path: path)).close();
+      final db = await databaseFactoryFfi.openDatabase(path);
+      addTearDown(db.close);
+      final plan = await db.rawQuery(
+          "EXPLAIN QUERY PLAN SELECT * FROM events WHERE calendar_id = 'c' AND href = 'h' ORDER BY id");
+      expect(plan.map((r) => r['detail']).join(), contains('(calendar_id=? AND href=?)'));
+    });
+  }
+
   test('new event fields survive a round trip', () async {
     final repo = await SqliteCalendarRepository.open(
         factory: databaseFactoryFfi, path: p.join(dir.path, 'new.db'));

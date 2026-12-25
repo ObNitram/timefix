@@ -1518,4 +1518,8 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get showLessAllDay => 'Afficher moins d\'événements de la journée';
+
+  @override
+  String get conflictBothGone =>
+      'Déplacé sur cet appareil, déplacé ou supprimé sur le serveur';
 }

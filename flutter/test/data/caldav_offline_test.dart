@@ -351,6 +351,48 @@ void _tests(Future<CalendarRepository> Function() open) {
     expect((await device.sync.pendingChanges()).isEmpty, isTrue);
   });
 
+  group('created, the answer is lost, a synchronisation fails too, then', () {
+    setUp(() async {
+      server.afterApply = (r, _) => r.method == 'PUT' ? connectionLost() : null;
+      expect(await create('Dentiste', 12), SaveOutcome.savedOffline);
+      server
+        ..afterApply = null
+        ..intercept = offline;
+      await device.sync.syncAll();
+      server.intercept = null;
+    });
+
+    Future<void> expectBoth(List<String> shown) async {
+      expect((await device.sync.syncAll()).errors, isEmpty);
+      expect((await device.sync.pendingChanges()).isEmpty, isTrue);
+      expect(await device.shown(), shown);
+      final other = CalDavDevice(await open(), server);
+      await other.connect();
+      expect(await other.shown(), shown);
+    }
+
+    test('deleted: it does not come back', () async {
+      await device.events.delete(await device.occurrence(12));
+      await expectBoth(['10 08h Réunion [Perso]']);
+    });
+
+    test('changed: no conflict', () async {
+      await rename(12, 'Médecin');
+      await expectBoth(['10 08h Réunion [Perso]', '12 08h Médecin [Perso]']);
+    });
+  });
+
+  test('an answer that cannot be read is not a refusal: no conflict', () async {
+    server.intercept = offline;
+    await rename(10, 'Point');
+    server.intercept = (r) => r.method == 'PUT' ? throw const FormatException('Bad header') : null;
+    expect((await device.sync.syncAll()).errors, hasLength(1));
+    expect((await device.sync.pendingChanges()).conflicts, isEmpty);
+    server.intercept = null;
+    expect((await device.sync.syncAll()).errors, isEmpty);
+    expect(server.contents('home').single, contains('SUMMARY:Point'));
+  });
+
   test('changes of a removed account go away with it', () async {
     server.intercept = offline;
     await rename(10, 'Point');

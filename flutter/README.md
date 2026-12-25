@@ -82,10 +82,9 @@ Principes :
   déjà sur l'appareil pour d'autres dates y restent. « Tous les événements » et
   « cet événement et les suivants » modifient la série elle-même, demandée à
   Google à ce moment-là.
-* Une occurrence déplacée vers un autre jour de sa règle (du mardi au jeudi pour
-  « mardi et jeudi ») ne peut pas entraîner toute la série : « tous les
-  événements » n'est alors pas proposé, ou l'enregistrement est refusé avec une
-  explication.
+* Quand une règle ne peut pas suivre une occurrence déplacée (du lundi au
+  vendredi, une semaine sur deux…), l'app ne propose pas « tous les
+  événements », ou « et les suivants » si des occurrences étaient perdues.
 * Une erreur est toujours expliquée en langage courant (`ui/errors.dart`). Le
   texte technique reste accessible depuis l'écran du compte, bouton « Détails ».
 
@@ -103,14 +102,21 @@ trouve elle-même les calendriers (`/.well-known/caldav`, principal,
   Keystore), jamais dans la base de données.
 * Seuls les calendriers qui ont changé (`getctag`) sont relus.
 * **Hors ligne** : le changement est enregistré sur l'appareil, marqué « pas
-  encore envoyé », puis envoyé à la synchronisation suivante.
+  encore envoyé », puis envoyé à la synchronisation suivante. De même quand le
+  serveur met plus de 3 secondes à répondre : l'app n'attend plus, l'envoi
+  continue seul.
 * **Modifié des deux côtés** : chaque envoi est conditionnel (`If-Match`), une
   version plus récente n'est donc pas écrasée sans le dire. Dans l'éditeur, la
   version du serveur s'affiche et « Reprendre mes modifications » y remet les
   vôtres. Si l'événement a été supprimé ailleurs, vos modifications restent dans
   l'éditeur et peuvent être enregistrées comme un nouvel événement. Pour un
   changement fait hors ligne, l'écran « Modifications à vérifier » propose de
-  garder l'une ou l'autre version.
+  garder l'une ou l'autre version. C'est aussi le cas quand un
+  autre appareil a déplacé ou supprimé le même événement, ou coupé la même
+  série : tout accepter donnerait un doublon.
+* **Supprimer un compte ou un calendrier** abandonne les déplacements vers lui
+  qui n'ont pas encore été envoyés : l'événement revient dans son calendrier
+  d'origine.
 * Modifier une seule occurrence d'une série crée une exception `RECURRENCE-ID`
   dans la même ressource, comme le font les autres clients CalDAV.
 * L'écran du compte (Paramètres → le compte) permet de créer, renommer, colorer

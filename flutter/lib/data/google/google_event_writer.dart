@@ -3,6 +3,7 @@ import 'package:googleapis/calendar/v3.dart' as gcal;
 
 import '../../core/date_utils.dart';
 import '../../domain/models.dart';
+import '../../domain/recurrence.dart';
 import '../../domain/reminders.dart';
 import '../../domain/series_edit.dart';
 import '../calendar_repository.dart';
@@ -140,8 +141,7 @@ class GoogleEventWriter {
     final master = await google.getEvent(calendarId, seriesId, interactive: true);
     final series = _mapped(master, cal);
     if (series == null) throw StateError('Unknown series $seriesId');
-    final slot = stored.recurrenceId ?? original.start;
-    final wanted = _editedSeries(series, slot, original, edited);
+    final (slot, wanted) = seriesEdit(series, original, edited);
     final defaults = sync.googleDefaults(cal.id);
     final recurrence = master.recurrence ?? const <String>[];
 
@@ -179,17 +179,24 @@ class GoogleEventWriter {
         : GoogleMapper.eventId(cal.id, created.id!);
   }
 
-  /// [series] seen from its occurrence at [slot], with the changes the user
-  /// made to an instance. An instance modified before keeps for itself what
-  /// makes it different.
-  static CalendarEvent _editedSeries(
-      CalendarEvent series, DateTime slot, EventOccurrence original, CalendarEvent edited) {
+  /// The occurrence of [series] behind the instance [original], and [series]
+  /// seen from there with the changes the user made to the instance. An
+  /// instance modified before keeps for itself what makes it different.
+  static (DateTime, CalendarEvent) seriesEdit(
+      CalendarEvent series, EventOccurrence original, CalendarEvent edited) {
     final stored = original.event;
+    final slot = stored.recurrenceId ?? original.start;
     final typeChanged = edited.allDay != stored.allDay;
     final allDay = typeChanged ? edited.allDay : series.allDay;
+    final zoneChanged = edited.timeZone != null && edited.timeZone != stored.timeZone;
+    final timeZone = zoneChanged ? edited.timeZone : series.timeZone ?? edited.timeZone;
+    final before = EventClock(allDay: allDay, timeZone: series.timeZone);
+    final after = EventClock(allDay: allDay, timeZone: timeZone);
     final start = typeChanged
         ? addDays(edited.start, daysBetween(original.start, slot))
-        : shiftLikeMove(slot, original.start, edited.start, allDay: allDay, timeZone: series.timeZone);
+        : after.start(before
+            .wall(slot)
+            .add(after.wall(edited.start).difference(before.wall(original.start))));
     // Length of the edited occurrence when it was changed, of the series
     // otherwise.
     final sameLength = edited.end.difference(edited.start) == original.end.difference(original.start);
@@ -199,7 +206,7 @@ class GoogleEventWriter {
         : start.add(source.end.difference(source.start));
     final rule = edited.rrule;
     final colorChanged = edited.color != stored.color;
-    return series.copyWith(
+    final wanted = series.copyWith(
       title: edited.title != stored.title ? edited.title : null,
       description: (edited.description ?? '') != (stored.description ?? '') ? edited.description ?? '' : null,
       location: (edited.location ?? '') != (stored.location ?? '') ? edited.location ?? '' : null,
@@ -211,10 +218,11 @@ class GoogleEventWriter {
       allDay: allDay,
       start: start,
       end: end,
-      timeZone: series.timeZone ?? edited.timeZone,
+      timeZone: timeZone,
       rrule: rule == null || rule.isEmpty ? null : rule,
       clearRrule: rule != null && rule.isEmpty,
     );
+    return (slot, wanted);
   }
 
   Future<void> delete(EventOccurrence occurrence, RecurrenceScope scope, CalendarInfo cal,

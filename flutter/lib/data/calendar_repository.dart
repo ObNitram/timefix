@@ -102,7 +102,7 @@ class InMemoryCalendarRepository implements CalendarRepository {
   final Map<String, List<Reminder>> _localReminders = {};
   final Map<ResourceRef, StoredResource> _resources = {};
   final Map<ResourceRef, PendingChange> _pending = {};
-  final Map<String, String?> _collectionTokens = {};
+  final Map<String, SyncMarkers> _markers = {};
   int _pendingIds = 0;
   final _transactions = AsyncLock();
 
@@ -171,7 +171,7 @@ class InMemoryCalendarRepository implements CalendarRepository {
     _events.removeWhere((_, e) => e.calendarId == id);
     _resources.removeWhere((ref, _) => ref.calendarId == id);
     _pending.removeWhere((ref, _) => ref.calendarId == id);
-    _collectionTokens.remove(id);
+    _markers.remove(id);
   }
 
   @override
@@ -351,9 +351,14 @@ class _InMemoryResourceTransaction implements ResourceTransaction {
       };
 
   @override
+  Future<List<PendingChange>> pendingChanges() => _repo.pendingChanges();
+
+  @override
   Future<SyncMarkers?> markers(String calendarId) async {
     final cal = _repo._calendars[calendarId];
-    return cal == null ? null : (ctag: cal.syncToken, syncToken: _repo._collectionTokens[calendarId]);
+    if (cal == null) return null;
+    final m = _repo._markers[calendarId];
+    return (ctag: cal.syncToken, syncToken: m?.syncToken, sent: m?.sent ?? const {});
   }
 
   @override
@@ -361,6 +366,6 @@ class _InMemoryResourceTransaction implements ResourceTransaction {
     final cal = _repo._calendars[calendarId];
     if (cal == null) return;
     _repo._calendars[calendarId] = cal.copyWith(syncToken: markers.ctag);
-    _repo._collectionTokens[calendarId] = markers.syncToken;
+    _repo._markers[calendarId] = markers;
   }
 }

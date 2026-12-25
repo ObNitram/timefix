@@ -49,11 +49,14 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * "Back" on the calendar leaves the app as "Home" does. Flutter would
-     * destroy it, maybe while it saves events, and the user could open it again
-     * before that.
+     * "Back" on the calendar leaves the app as "Home" does. Otherwise it would
+     * be destroyed, maybe while it saves events, and the user could open it
+     * again before that. Flutter calls this up to Android 15; later, Android
+     * does, unless the app was opened by the launcher.
      */
-    override fun popSystemNavigator(): Boolean = isTaskRoot && moveTaskToBack(true)
+    override fun finish() {
+        if (!isTaskRoot || !moveTaskToBack(true)) super.finish()
+    }
 
     override fun onDestroy() {
         handler.removeCallbacks(ringTimeout)

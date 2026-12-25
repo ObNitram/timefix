@@ -202,4 +202,5 @@ def main():
     time_zone()
 
 
-run(main, lambda: f'planned: {planned()}')
+if __name__ == '__main__':
+    run(main, lambda: f'planned: {planned()}')

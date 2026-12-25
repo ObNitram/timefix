@@ -1638,6 +1638,18 @@ abstract class AppLocalizations {
   /// **'À partir d\'Android 12'**
   String get dynamicColorSubtitle;
 
+  /// No description provided for @addWeekWidget.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter le widget à l\'écran d\'accueil'**
+  String get addWeekWidget;
+
+  /// No description provided for @addWeekWidgetSubtitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre semaine, sous forme de grille'**
+  String get addWeekWidgetSubtitle;
+
   /// No description provided for @calendarCount.
   ///
   /// In fr, this message translates to:

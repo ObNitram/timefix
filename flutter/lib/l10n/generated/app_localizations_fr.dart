@@ -1086,6 +1086,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get dynamicColorSubtitle => 'À partir d\'Android 12';
 
   @override
+  String get addWeekWidget => 'Ajouter le widget à l\'écran d\'accueil';
+
+  @override
+  String get addWeekWidgetSubtitle => 'Votre semaine, sous forme de grille';
+
+  @override
   String calendarCount(num count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.compact(
       locale: localeName,

@@ -7,6 +7,7 @@ import '../../domain/models.dart';
 import '../../state/clock.dart';
 import '../../state/providers.dart';
 import '../../state/settings.dart';
+import '../../state/week_widget.dart';
 import '../calendars/add_calendar_screen.dart';
 import '../calendars/calendar_picker.dart';
 import '../errors.dart';
@@ -143,6 +144,13 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: Text(l10n.dynamicColorSubtitle),
               value: settings.dynamicColor,
               onChanged: notifier.setDynamicColor,
+            ),
+          if (ref.watch(canPinWeekWidgetProvider).value ?? false)
+            ListTile(
+              leading: const Icon(Icons.widgets_outlined),
+              title: Text(l10n.addWeekWidget),
+              subtitle: Text(l10n.addWeekWidgetSubtitle),
+              onTap: ref.read(weekWidgetPlatformProvider).pin,
             ),
           const Divider(),
           _Header(l10n.manageCalendars),

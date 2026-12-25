@@ -5,12 +5,14 @@ import 'package:workmanager/workmanager.dart';
 /// `BGTaskSchedulerPermittedIdentifiers` (Info.plist, AppDelegate.swift).
 const refreshTask = 'com.obnitram.timefix.refresh';
 
-/// One-off task started by Android when the time zone of the phone changes
-/// (BootReceiver.kt): schedules the alerts again without the network.
+/// One-off task started by Android when the time zone or the language of the
+/// phone changes (BootReceiver.kt): writes the alerts and the home-screen
+/// widget again without the network.
 const rescheduleTask = 'com.obnitram.timefix.reschedule';
 
 /// Work done from time to time while the app is closed: changes made on
-/// another device move or remove the alerts of this one.
+/// another device move or remove the alerts of this one, and appear in the
+/// home-screen widget.
 abstract class BackgroundRefresh {
   Future<void> setEnabled(bool enabled);
 }

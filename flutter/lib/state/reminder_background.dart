@@ -17,6 +17,7 @@ import '../domain/models.dart';
 import 'providers.dart';
 import 'reminder_providers.dart';
 import 'settings.dart';
+import 'week_widget.dart';
 
 /// Entry point of the background tasks, in an isolate started by the system.
 @pragma('vm:entry-point')
@@ -63,7 +64,8 @@ Future<void> _run({required bool sync}) async {
   }
 }
 
-/// Syncs the accounts (at most [syncTime]) and updates the alerts.
+/// Syncs the accounts (at most [syncTime]), then updates the alerts and the
+/// home-screen widget.
 @visibleForTesting
 Future<void> refreshInBackground(ProviderContainer container,
     {required bool sync, required Duration syncTime}) async {
@@ -87,5 +89,9 @@ Future<void> refreshInBackground(ProviderContainer container,
       await repository.upsertSource(source.copyWith(lastError: error, clearError: error == null));
     }
   }
-  await container.read(reminderServiceProvider).reschedule();
+  try {
+    await container.read(reminderServiceProvider).reschedule();
+  } finally {
+    await container.read(weekWidgetProvider).update();
+  }
 }

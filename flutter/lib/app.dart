@@ -16,6 +16,7 @@ import 'state/providers.dart';
 import 'state/reminder_providers.dart';
 import 'state/reminder_settings.dart';
 import 'state/settings.dart';
+import 'state/week_widget.dart';
 import 'ui/event/event_details_screen.dart';
 import 'ui/event/event_editor_screen.dart';
 import 'ui/home/home_screen.dart';
@@ -52,8 +53,8 @@ class TimefixApp extends ConsumerWidget {
 }
 
 /// Gives the app a calendar when it has none (with a localized name), starts a
-/// background synchronisation of remote sources and keeps the
-/// device's reminders scheduled.
+/// background synchronisation of remote sources, keeps the device's reminders
+/// scheduled and its home-screen widget up to date.
 class _Bootstrap extends ConsumerStatefulWidget {
   const _Bootstrap({required this.child, required this.syncOnStart});
 
@@ -68,6 +69,8 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   bool _started = false;
   Timer? _rescheduleDebounce;
   Timer? _foregroundRing;
+  Timer? _widgetUpdate;
+  Locale? _locale;
   ReminderService? _service;
   late final RefreshHandshake _presence;
   final _launchIntents = LaunchIntents();
@@ -95,9 +98,14 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     WidgetsBinding.instance.addObserver(this);
     // While the app runs, the background refresh asks it to do the work.
     _presence = RefreshHandshake.listen(RefreshHandshake.app, (sync) async {
+      // The phone may have changed time zone since the app left the screen.
+      final moved = await refreshDeviceTimeZone();
       if (!mounted) return;
+      if (moved) ref.read(dataRevisionProvider.notifier).bump();
       if (sync == true) await ref.read(syncControllerProvider.notifier).syncAll();
       await ref.read(reminderServiceProvider).reschedule();
+      // Now: the system may suspend the app as soon as the work is done.
+      if (mounted) await _updateWidget();
     });
   }
 
@@ -109,6 +117,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     _service?.upcomingRingingListenable.removeListener(_onUpcomingRingingChanged);
     _rescheduleDebounce?.cancel();
     _foregroundRing?.cancel();
+    _widgetUpdate?.cancel();
     _coverTimeout?.cancel();
     super.dispose();
   }
@@ -160,6 +169,22 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
       // The foreground ring is armed again when the upcoming alerts change.
       await ref.read(reminderServiceProvider).reschedule();
     });
+  }
+
+  void _updateWidgetSoon() {
+    _widgetUpdate?.cancel();
+    _widgetUpdate = Timer(const Duration(seconds: 1), _updateWidget);
+  }
+
+  Future<void> _updateWidget() async {
+    _widgetUpdate?.cancel();
+    _widgetUpdate = null;
+    try {
+      await ref.read(weekWidgetProvider).update(locale: Localizations.localeOf(context));
+    } catch (e, stack) {
+      // The app itself works without its widget.
+      FlutterError.reportError(FlutterErrorDetails(exception: e, stack: stack, library: 'timefix'));
+    }
   }
 
   /// A background refresh was at work when the app opened: lets it finish
@@ -330,10 +355,37 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     if (!await ref.read(reminderPlatformProvider).isDeviceLocked()) _uncover();
   }
 
-  /// Opens the editor for an event proposed by another app or a file.
   void _openLaunchRequest(LaunchRequest request) {
     final navigator = appNavigatorKey.currentState;
     if (navigator == null) return;
+    // An alarm that rings comes first, except before what another app gave.
+    if (_ringingIds.isNotEmpty && request is! NewEventRequest) return;
+    switch (request) {
+      case NewEventRequest():
+        _openNewEvent(navigator, request);
+      case OpenDayRequest():
+        _backToCalendar(navigator);
+        _showDay(request.day, week: request.week);
+      case OpenEventRequest():
+        _backToCalendar(navigator);
+        unawaited(_showEvent(request.eventId, request.start, request.end).then((shown) {
+          final day = request.day;
+          if (!shown && day != null && mounted) _showDay(day);
+        }));
+    }
+  }
+
+  void _showDay(DateTime day, {bool week = false}) {
+    final view = ref.read(activeViewProvider.notifier);
+    week ? view.openWeek(day) : view.openDay(day);
+  }
+
+  /// Closes what was opened over the calendar, except an unsaved event.
+  void _backToCalendar(NavigatorState navigator) => navigator.popUntil((route) =>
+      route.isFirst || route.popDisposition == RoutePopDisposition.doNotPop);
+
+  /// Opens the editor for an event proposed by another app or a file.
+  void _openNewEvent(NavigatorState navigator, NewEventRequest request) {
     final l10n = AppLocalizations.of(navigator.context);
     final draft = request.draft;
     if (draft != null) {
@@ -348,28 +400,46 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     }
   }
 
-  Future<void> _openEvent(ReminderAlert alert) async {
-    final event = await ref.read(repositoryProvider).getEvent(alert.eventId);
+  Future<void> _openEvent(ReminderAlert alert) =>
+      _showEvent(alert.eventId, alert.start, alert.end);
+
+  /// Opens the details of an occurrence. False when its event does not exist
+  /// any more.
+  Future<bool> _showEvent(String eventId, DateTime start, DateTime end) async {
+    final event = await ref.read(repositoryProvider).getEvent(eventId);
     final navigator = appNavigatorKey.currentState;
-    if (event == null || navigator == null) return;
+    if (event == null || navigator == null) return false;
     final calendar = (await ref.read(calendarsProvider.future)).where((c) => c.id == event.calendarId).firstOrNull;
     final occurrence = EventOccurrence(
       event: event,
-      start: alert.start,
-      end: alert.end,
+      start: start,
+      end: end,
       color: event.color ?? calendar?.color ?? Colors.blue,
     );
-    navigator.push(MaterialPageRoute<void>(builder: (_) => EventDetailsScreen(occurrence: occurrence)));
+    unawaited(navigator
+        .push(MaterialPageRoute<void>(builder: (_) => EventDetailsScreen(occurrence: occurrence))));
+    return true;
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final locale = Localizations.localeOf(context);
+    if (locale != _locale) {
+      _locale = locale;
+      _updateWidgetSoon();
+    }
     if (_started) return;
     _started = true;
     final name = AppLocalizations.of(context).myCalendar;
     // Any change to events, calendars or reminder settings reschedules alerts.
-    ref.listenManual(dataRevisionProvider, (_, _) => _scheduleReminders());
+    ref.listenManual(dataRevisionProvider, (_, _) {
+      _scheduleReminders();
+      _updateWidgetSoon();
+    });
+    ref.listenManual(settingsProvider.select((s) => (s.firstWeekday, s.showDeclined)),
+        (_, _) => _updateWidgetSoon());
+    ref.listenManual(todayProvider, (_, _) => _updateWidgetSoon());
     ref.listenManual(reminderSettingsProvider, (_, _) => _scheduleReminders());
     ref.listenManual(reminderSettingsProvider.select((s) => s.backgroundRefresh),
         (_, enabled) => ref.read(backgroundRefreshProvider).setEnabled(enabled), fireImmediately: true);
@@ -399,7 +469,11 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) _foregroundRing?.cancel();
+    if (state == AppLifecycleState.paused) {
+      _foregroundRing?.cancel();
+      // The home screen is what the user looks at next.
+      if (_widgetUpdate != null) unawaited(_updateWidget());
+    }
     if (state == AppLifecycleState.resumed) {
       _uncover();
       _onResumed();

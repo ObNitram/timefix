@@ -77,11 +77,11 @@ Map<String, Object?> _week(DateTime start, List<EventOccurrence> occurrences,
     Map<String, Object?> Function(EventOccurrence) event) {
   final week = DateRange(start, addDays(start, 7));
   final shown = [for (final o in occurrences) if (week.overlaps(o.start, o.end)) o];
+  final bars = [for (final o in shown) if (o.inAllDayArea) o];
+  final blocks = [for (final o in shown) if (!o.inAllDayArea) o];
   final timed = [
     for (var day = 0; day < 7; day++)
-      for (final p in layoutDay(addDays(start, day), [for (final o in shown) if (!o.inAllDayArea) o],
-          minDurationMinutes: _minMinutes))
-        (day, p),
+      for (final p in layoutDay(addDays(start, day), blocks, minDurationMinutes: _minMinutes)) (day, p),
   ];
   var from = _firstHour, to = _lastHour;
   for (final (_, p) in timed) {
@@ -93,7 +93,7 @@ Map<String, Object?> _week(DateTime start, List<EventOccurrence> occurrences,
     // Hours worth showing, all of them when there is room.
     'hours': [from, to],
     'allDay': [
-      for (final item in layoutLanes(start, 7, [for (final o in shown) if (o.inAllDayArea) o]).items)
+      for (final item in layoutLanes(start, 7, bars).items)
         {
           ...event(item.occurrence),
           'first': item.firstDay,

@@ -1,0 +1,224 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:timefix/data/calendar_repository.dart';
+import 'package:timefix/data/reminders/refresh_handshake.dart';
+import 'package:timefix/domain/models.dart';
+import 'package:timefix/state/providers.dart';
+import 'package:timefix/state/settings.dart';
+import 'package:timefix/ui/event/event_details_screen.dart';
+import 'package:timefix/ui/event/event_editor_screen.dart';
+import 'package:timefix/ui/settings/settings_screen.dart';
+import 'package:timefix/ui/views/week/week_view.dart';
+import 'package:timezone/timezone.dart' as tz;
+
+import '../helpers.dart';
+import 'harness.dart';
+
+const _widget = MethodChannel('timefix/widget');
+const _launch = MethodChannel('timefix/launch');
+
+/// The native side of the widget.
+class _FakeWidget {
+  _FakeWidget(WidgetTester tester, {this.canPin = false}) {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_widget, _answer);
+    addTearDown(() => messenger.setMockMethodCallHandler(_widget, null));
+  }
+
+  final bool canPin;
+  final updates = <Map<String, Object?>>[];
+  int pins = 0;
+
+  Future<Object?> _answer(MethodCall call) async {
+    switch (call.method) {
+      case 'update':
+        updates.add(jsonDecode(call.arguments as String) as Map<String, Object?>);
+        return null;
+      case 'canPin':
+        return canPin;
+      case 'pin':
+        pins++;
+        return true;
+    }
+    throw MissingPluginException();
+  }
+
+  /// Titles of the week that starts on [start], in the last update.
+  Set<Object?> titles(String start) {
+    final week = (updates.last['weeks']! as List)
+        .cast<Map<String, Object?>>()
+        .singleWhere((w) => w['start'] == start);
+    return {
+      for (final kind in ['allDay', 'timed'])
+        for (final item in (week[kind]! as List).cast<Map<String, Object?>>()) item['title'],
+    };
+  }
+}
+
+/// Time after which a change reaches the widget.
+const _soon = Duration(milliseconds: 1100);
+
+void main() {
+  Future<void> open(WidgetTester tester, Map<String, Object?> request) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        _launch.name, _launch.codec.encodeMethodCall(MethodCall('open', request)), (_) {});
+    await tester.pumpAndSettle();
+  }
+
+  Future<InMemoryCalendarRepository> start(WidgetTester tester, {Map<String, Object> prefs = const {}}) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_launch, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(_launch, null));
+    final repository = await seededRepository(today: testNow);
+    await pumpApp(tester, repository: repository, prefs: prefs);
+    return repository;
+  }
+
+  group('what the widget shows', () {
+    testWidgets('follows the events, the calendars and the settings', (tester) async {
+      final widget = _FakeWidget(tester);
+      final repository = await start(tester);
+      await tester.pump(_soon);
+      expect(widget.titles('2026-07-20'), containsAll(['Réunion d\'équipe', 'Vacances', 'Yoga']));
+
+      Future<void> change(Future<void> Function() action) async {
+        await action();
+        appContainer.read(dataRevisionProvider.notifier).bump();
+        final before = widget.updates.length;
+        await tester.pump(_soon);
+        expect(widget.updates, hasLength(before + 1));
+      }
+
+      await change(() => repository.upsertEvent(CalendarEvent(
+          id: 'new', calendarId: 'local:default', title: 'Coiffeur',
+          start: DateTime(2026, 7, 23, 18), end: DateTime(2026, 7, 23, 19),
+          selfResponse: AttendeeStatus.declined)));
+      expect(widget.titles('2026-07-20'), contains('Coiffeur'));
+
+      final sport = (await repository.getCalendars()).singleWhere((c) => c.id == 'local:sport');
+      await change(() => repository.upsertCalendar(sport.copyWith(visible: false)));
+      expect(widget.titles('2026-07-20'), isNot(contains('Yoga')));
+
+      final settings = appContainer.read(settingsProvider.notifier);
+      settings.setShowDeclined(false);
+      await tester.pump(_soon);
+      expect(widget.titles('2026-07-20'), isNot(contains('Coiffeur')));
+      settings.setFirstWeekday(DateTime.sunday);
+      await tester.pump(_soon);
+      expect(widget.titles('2026-07-19'), contains('Réunion d\'équipe'));
+    });
+
+    testWidgets('is written before the app leaves the screen', (tester) async {
+      final widget = _FakeWidget(tester);
+      final repository = await start(tester);
+      await tester.pump(_soon);
+      await repository.deleteEvent('1');
+      appContainer.read(dataRevisionProvider.notifier).bump();
+      final before = widget.updates.length;
+      leaveApp(tester);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(widget.updates, hasLength(before + 1));
+      expect(widget.titles('2026-07-20'), isNot(contains('Réunion d\'équipe')));
+      returnToApp(tester);
+      await tester.pumpAndSettle();
+      await tester.pump(_soon);
+    });
+  });
+
+  testWidgets('is written again when the system asks the open app, in the time zone of the phone', (tester) async {
+    final widget = _FakeWidget(tester);
+    await start(tester);
+    await tester.pump(_soon);
+    final before = tz.local;
+    addTearDown(() => tz.setLocalLocation(before));
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const zone = MethodChannel('flutter_timezone');
+    messenger.setMockMethodCallHandler(zone, (_) async => 'Asia/Tokyo');
+    addTearDown(() => messenger.setMockMethodCallHandler(zone, null));
+    final updates = widget.updates.length;
+    final asked = await withServer(tester,
+        () => RefreshHandshake.ask(RefreshHandshake.app, message: false, timeout: const Duration(seconds: 5)));
+    expect((asked, tz.local.name), (true, 'Asia/Tokyo'));
+    expect(widget.updates.length, greaterThan(updates));
+    await tester.pump(_soon);
+  });
+
+  group('a tap on the widget', () {
+    testWidgets('on a day opens it, and "back" returns to the chosen view', (tester) async {
+      await start(tester, prefs: {'viewMode': 'month', 'onboardingDone': true});
+      await open(tester, {'kind': 'day', 'day': '2026-07-23'});
+      expect(tester.widget<WeekView>(find.byType(WeekView)).dayCount, 1);
+      expect(appContainer.read(focusedDateProvider), DateTime(2026, 7, 23));
+      expect(find.text('Revue de code'), findsOneWidget);
+
+      // The same view on another day.
+      await open(tester, {'kind': 'day', 'day': '2026-07-21'});
+      expect(appContainer.read(focusedDateProvider), DateTime(2026, 7, 21));
+      expect(find.text('Réunion d\'équipe'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(WeekView), findsNothing);
+      expect(appContainer.read(settingsProvider).viewMode, CalendarViewMode.month);
+    });
+
+    testWidgets('on the title opens the week, over whatever was open', (tester) async {
+      await start(tester, prefs: {'viewMode': 'schedule', 'onboardingDone': true});
+      await openScreen(tester, const SettingsScreen());
+      await open(tester, {'kind': 'week', 'day': '2026-07-27'});
+      expect(find.byType(SettingsScreen), findsNothing);
+      expect(tester.widget<WeekView>(find.byType(WeekView)).dayCount, 7);
+      expect(find.text('Course à pied'), findsOneWidget);
+      await open(tester, {'kind': 'week', 'day': '2026-07-20'});
+      expect(find.text('Yoga'), findsOneWidget);
+    });
+
+    testWidgets('on an event opens its details, one at a time', (tester) async {
+      await start(tester, prefs: {'onboardingDone': true});
+      Map<String, Object?> event(String id, DateTime from) => {
+            'kind': 'event',
+            'id': id,
+            'start': from.millisecondsSinceEpoch,
+            'end': from.add(const Duration(hours: 1)).millisecondsSinceEpoch,
+            'day': '2026-07-${from.day}',
+          };
+      await open(tester, event('1', DateTime(2026, 7, 21, 9)));
+      await open(tester, event('3', DateTime(2026, 7, 29, 7)));
+      final details = tester.widget<EventDetailsScreen>(find.byType(EventDetailsScreen, skipOffstage: false));
+      expect((details.occurrence.title, details.occurrence.start), ('Course à pied', DateTime(2026, 7, 29, 7)));
+
+      // Deleted since the widget was drawn.
+      await open(tester, event('gone', DateTime(2026, 7, 23, 9)));
+      expect(find.byType(EventDetailsScreen), findsNothing);
+      expect(appContainer.read(focusedDateProvider), DateTime(2026, 7, 23));
+      expect(appContainer.read(activeViewProvider), CalendarViewMode.day);
+    });
+
+    testWidgets('does not throw away an event being written', (tester) async {
+      await start(tester, prefs: {'onboardingDone': true});
+      await openScreen(tester, const EventEditorScreen());
+      await tester.enterText(find.byType(TextField).first, 'Pas encore enregistré');
+      await tester.pumpAndSettle();
+      await open(tester, {'kind': 'day', 'day': '2026-07-23'});
+      expect(find.text('Pas encore enregistré'), findsOneWidget);
+    });
+  });
+
+  testWidgets('the settings offer to add the widget where the launcher can', (tester) async {
+    final widget = _FakeWidget(tester, canPin: true);
+    await start(tester, prefs: {'onboardingDone': true});
+    await openScreen(tester, const SettingsScreen());
+    await tap(tester, find.text('Ajouter le widget à l\'écran d\'accueil'));
+    expect(widget.pins, 1);
+  });
+
+  testWidgets('the settings do not offer what only the user can do', (tester) async {
+    _FakeWidget(tester);
+    await start(tester, prefs: {'onboardingDone': true});
+    await openScreen(tester, const SettingsScreen());
+    expect(find.text('Ajouter le widget à l\'écran d\'accueil'), findsNothing);
+  });
+}

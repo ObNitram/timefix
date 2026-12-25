@@ -7,10 +7,15 @@ import '../../domain/recurrence.dart';
 import '../ical/ical_service.dart';
 import '../ical/ics_parser.dart';
 
-/// A new event asked from outside the app: another app, an .ics file, or the
-/// shortcut of the launcher.
-class LaunchRequest {
-  const LaunchRequest({this.draft, this.severalEvents = false});
+/// Something asked from outside the app.
+sealed class LaunchRequest {
+  const LaunchRequest();
+}
+
+/// A new event: from another app, an .ics file, the shortcut of the launcher
+/// or the home-screen widget.
+class NewEventRequest extends LaunchRequest {
+  const NewEventRequest({this.draft, this.severalEvents = false});
 
   /// Null when the file holds no readable event.
   final ProposedEvent? draft;
@@ -19,7 +24,28 @@ class LaunchRequest {
   final bool severalEvents;
 }
 
-/// Requests received by the Android activity.
+/// A day of the home-screen widget, or the [week] around it.
+class OpenDayRequest extends LaunchRequest {
+  const OpenDayRequest(this.day, {this.week = false});
+
+  final DateTime day;
+  final bool week;
+}
+
+/// An event of the home-screen widget.
+class OpenEventRequest extends LaunchRequest {
+  const OpenEventRequest({required this.eventId, required this.start, required this.end, this.day});
+
+  final String eventId;
+  final DateTime start;
+  final DateTime end;
+
+  /// Shown when the event is not there any more.
+  final DateTime? day;
+}
+
+/// Requests received by the Android activity (LaunchRequests.kt) and the iOS
+/// scene (SceneDelegate.swift).
 class LaunchIntents {
   static const _channel = MethodChannel('timefix/launch');
 
@@ -38,21 +64,31 @@ class LaunchIntents {
     try {
       handle(await _channel.invokeMethod<Object?>('ready'));
     } on MissingPluginException {
-      // iOS, tests: only the app's icon opens it.
+      // Tests: nothing else opens the app.
     }
   }
 
   void dispose() => _channel.setMethodCallHandler(null);
 }
 
-/// Reads a message of MainActivity.kt. Everything in it was written by another
+/// Reads a message of the native code. Everything in it may come from another
 /// app: texts are cut, dates and rules that make no sense are left out.
 LaunchRequest? parseLaunchRequest(Map<Object?, Object?> message) {
+  final day = _day(message['day']);
   switch (message['kind']) {
     case 'insert':
-      return LaunchRequest(draft: _draftFromExtras(message));
+      return NewEventRequest(draft: _draftFromExtras(message));
     case 'ics':
       return _fromIcs(message['text']);
+    case 'day' || 'week' when day != null:
+      return OpenDayRequest(day, week: message['kind'] == 'week');
+    case 'event':
+      final start = _instant(message['start']), end = _instant(message['end']);
+      return switch (message['id']) {
+        final String id when start != null && end != null && !end.isBefore(start) =>
+          OpenEventRequest(eventId: id, start: start, end: end, day: day),
+        _ => day == null ? null : OpenDayRequest(day),
+      };
   }
   return null;
 }
@@ -71,16 +107,16 @@ ProposedEvent _draftFromExtras(Map<Object?, Object?> m) {
   );
 }
 
-LaunchRequest _fromIcs(Object? text) {
-  if (text is! String) return const LaunchRequest();
+NewEventRequest _fromIcs(Object? text) {
+  if (text is! String) return const NewEventRequest();
   try {
     final calendar =
         IcsParser(defaultLocation: deviceTimeZoneName == null ? null : deviceLocation).parse(text);
     final events = IcalService.toEvents(calendar, 'import');
-    if (events.isEmpty) return const LaunchRequest();
+    if (events.isEmpty) return const NewEventRequest();
     final e = events.first;
     final usable = _isUsable(e.start) && _isUsable(e.end);
-    return LaunchRequest(
+    return NewEventRequest(
       draft: ProposedEvent(
         title: _text(e.title, _maxLine),
         location: _text(e.location, _maxLine),
@@ -94,7 +130,7 @@ LaunchRequest _fromIcs(Object? text) {
       severalEvents: events.length > 1,
     );
   } on IcsParseException {
-    return const LaunchRequest();
+    return const NewEventRequest();
   }
 }
 
@@ -110,17 +146,29 @@ String _text(Object? value, int max) {
 /// Dates the pickers of the editor accept.
 bool _isUsable(DateTime d) => d.year >= 1970 && d.year < 2200;
 
+/// Milliseconds since the epoch, as local time.
+DateTime? _instant(Object? ms) {
+  // Beyond this range DateTime throws.
+  const max = 8640000000000000;
+  if (ms is! int || ms < -max || ms > max) return null;
+  final local = DateTime.fromMillisecondsSinceEpoch(ms);
+  return _isUsable(local) ? local : null;
+}
+
+/// "2026-11-10".
+DateTime? _day(Object? text) {
+  if (text is! String || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) return null;
+  final day = DateTime.tryParse(text);
+  return day != null && _isUsable(day) ? day : null;
+}
+
 /// Milliseconds since the epoch. An all-day event should be given at midnight
 /// UTC (CalendarContract), but many apps send the local midnight.
 (DateTime?, DateTime?) _times(Object? begin, Object? end, {required bool allDay}) {
   DateTime? read(Object? ms) {
-    // Beyond this range DateTime throws.
-    const max = 8640000000000000;
-    if (ms is! int || ms < -max || ms > max) return null;
-    final local = DateTime.fromMillisecondsSinceEpoch(ms);
-    if (!_isUsable(local)) return null;
-    if (!allDay) return local;
-    if (ms % Duration.millisecondsPerDay != 0) return local;
+    final local = _instant(ms);
+    if (local == null || !allDay) return local;
+    if ((ms! as int) % Duration.millisecondsPerDay != 0) return local;
     final utc = local.toUtc();
     return DateTime(utc.year, utc.month, utc.day);
   }

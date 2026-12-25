@@ -675,6 +675,8 @@
   "showDeclined": "Afficher les événements refusés",
   "dynamicColor": "Couleurs du fond d'écran",
   "dynamicColorSubtitle": "À partir d'Android 12",
+  "addWeekWidget": "Ajouter le widget à l'écran d'accueil",
+  "addWeekWidgetSubtitle": "Votre semaine, sous forme de grille",
   "calendarCount": "{count, plural, =0{Aucun calendrier} =1{1 calendrier} other{{count} calendriers}}",
   "@calendarCount": {
     "placeholders": {

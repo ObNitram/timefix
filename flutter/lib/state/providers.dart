@@ -137,16 +137,26 @@ final occurrencesProvider =
   ref.watch(dataRevisionProvider);
   final showDeclined = ref.watch(settingsProvider.select((s) => s.showDeclined));
   final calendars = await ref.watch(calendarsProvider.future);
+  return visibleOccurrences(ref.watch(repositoryProvider), calendars, range,
+      showDeclined: showDeclined);
+}, isAutoDispose: true);
+
+/// What the user chose to see of [calendars] in [range], sorted by start.
+Future<List<EventOccurrence>> visibleOccurrences(
+  CalendarRepository repository,
+  List<CalendarInfo> calendars,
+  DateRange range, {
+  required bool showDeclined,
+}) async {
   final visible = {
     for (final c in calendars)
       if (c.visible) c.id: c
   };
   if (visible.isEmpty) return const [];
-  final events =
-      await ref.watch(repositoryProvider).eventsForRange(range, visible.keys.toSet());
+  final events = await repository.eventsForRange(range, visible.keys.toSet());
   return expandEvents(
       showDeclined ? events : events.where((e) => !e.isDeclined), visible, range);
-}, isAutoDispose: true);
+}
 
 /// Delays the disposal of an auto-dispose provider by [duration] once nothing
 /// listens to it any more.
@@ -169,8 +179,8 @@ final pendingChangesProvider = FutureProvider<PendingChanges>((ref) {
 // -----------------------------------------------------------------------------
 
 /// The view on screen: the one chosen in the menu, or the Day view of a day
-/// opened from another view. The latter is left with "back" and is not the
-/// view the app starts on next time.
+/// opened from another view or from the home-screen widget. The latter is left
+/// with "back" and is not the view the app starts on next time.
 class ActiveView extends Notifier<CalendarViewMode> {
   @override
   CalendarViewMode build() => ref.watch(settingsProvider.select((s) => s.viewMode));
@@ -180,13 +190,20 @@ class ActiveView extends Notifier<CalendarViewMode> {
     state = mode;
   }
 
-  void openDay(DateTime day) {
+  void openDay(DateTime day) => _open(CalendarViewMode.day, day);
+
+  /// The Week view, for the home-screen widget.
+  void openWeek(DateTime day) => _open(CalendarViewMode.week, day);
+
+  void _open(CalendarViewMode mode, DateTime day) {
     // Before the view changes: the new view starts on the focused date.
     ref.read(focusedDateProvider.notifier).set(day);
-    state = CalendarViewMode.day;
+    // The widget may ask for the view that is already on screen.
+    if (state == mode) ref.read(jumpProvider.notifier).jumpTo(day);
+    state = mode;
   }
 
-  /// Back from the day opened with [openDay].
+  /// Back from what [openDay] or [openWeek] opened.
   void back() => state = ref.read(settingsProvider).viewMode;
 }
 

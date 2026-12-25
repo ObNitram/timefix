@@ -256,6 +256,8 @@
   "showDeclined": "Show declined events",
   "dynamicColor": "Wallpaper colors",
   "dynamicColorSubtitle": "Android 12 and later",
+  "addWeekWidget": "Add the widget to the home screen",
+  "addWeekWidgetSubtitle": "Your week, as a grid",
   "calendarCount": "{count, plural, =0{No calendar} =1{1 calendar} other{{count} calendars}}",
   "appVersion": "Version {version}",
   "licenses": "Licenses",

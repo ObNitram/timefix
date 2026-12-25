@@ -12,14 +12,14 @@ void main() {
   });
 
   ProposedEvent insert(Map<String, Object?> extras) =>
-      parseLaunchRequest({'kind': 'insert', ...extras})!.draft!;
+      (parseLaunchRequest({'kind': 'insert', ...extras})! as NewEventRequest).draft!;
 
   int ms(DateTime d) => d.millisecondsSinceEpoch;
 
-  LaunchRequest ics(List<String> lines) => parseLaunchRequest({
+  NewEventRequest ics(List<String> lines) => parseLaunchRequest({
         'kind': 'ics',
         'text': ['BEGIN:VCALENDAR', 'VERSION:2.0', ...lines, 'END:VCALENDAR'].join('\r\n'),
-      })!;
+      })! as NewEventRequest;
 
   test('the shortcut of the launcher opens an empty event', () {
     final e = insert({});
@@ -112,10 +112,38 @@ void main() {
 
   test('files without a readable event', () {
     for (final text in ['<html></html>', '', null]) {
-      final request = parseLaunchRequest({'kind': 'ics', 'text': text})!;
+      final request = parseLaunchRequest({'kind': 'ics', 'text': text})! as NewEventRequest;
       expect((request.draft, request.severalEvents), (null, false), reason: '$text');
     }
     expect(ics(const []).draft, isNull);
+  });
+
+  test('days, weeks and events of the home-screen widget', () {
+    final day = parseLaunchRequest({'kind': 'day', 'day': '2026-11-20'})! as OpenDayRequest;
+    expect((day.day, day.week), (DateTime(2026, 11, 20), false));
+    final week = parseLaunchRequest({'kind': 'week', 'day': '2026-11-16'})! as OpenDayRequest;
+    expect((week.day, week.week), (DateTime(2026, 11, 16), true));
+    final start = DateTime(2026, 11, 20, 19, 30), end = DateTime(2026, 11, 20, 22);
+    final event = parseLaunchRequest(
+        {'kind': 'event', 'id': 'a|b', 'start': ms(start), 'end': ms(end), 'day': '2026-11-20'})! as OpenEventRequest;
+    expect((event.eventId, event.start, event.end, event.day), ('a|b', start, end, DateTime(2026, 11, 20)));
+  });
+
+  test('a day that makes no sense opens nothing, an unreadable event opens its day', () {
+    for (final day in <Object?>[null, '', 'demain', '20261120', '2026-11-20T10:00', '1492-10-12', 20261120]) {
+      expect(parseLaunchRequest({'kind': 'day', 'day': day}), isNull, reason: '$day');
+      expect(parseLaunchRequest({'kind': 'week', 'day': day}), isNull, reason: '$day');
+      expect(parseLaunchRequest({'kind': 'event', 'id': 'a', 'day': day}), isNull, reason: '$day');
+    }
+    for (final fields in <Map<String, Object?>>[
+      {'id': 'a'},
+      {'id': 12, 'start': 0, 'end': 0},
+      {'id': 'a', 'start': 9223372036854775807, 'end': 9223372036854775807},
+      {'id': 'a', 'start': ms(DateTime(2026, 11, 20, 12)), 'end': ms(DateTime(2026, 11, 20, 11))},
+    ]) {
+      final request = parseLaunchRequest({'kind': 'event', 'day': '2026-11-20', ...fields})!;
+      expect((request as OpenDayRequest).day, DateTime(2026, 11, 20), reason: '$fields');
+    }
   });
 
   test('requests are received at launch and while the app runs', () async {
@@ -126,7 +154,7 @@ void main() {
     final titles = <String?>[];
     final intents = LaunchIntents();
     addTearDown(intents.dispose);
-    await intents.listen((r) => titles.add(r.draft?.title));
+    await intents.listen((r) => titles.add((r as NewEventRequest).draft?.title));
     await messenger.handlePlatformMessage(channel.name,
         channel.codec.encodeMethodCall(const MethodCall('open', {'kind': 'insert', 'title': 'Ensuite'})), (_) {});
     expect(titles, ['Au lancement', 'Ensuite']);

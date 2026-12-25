@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
@@ -55,6 +57,7 @@ void main() {
     late ProviderContainer container;
 
     setUp(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
       tzdata.initializeTimeZones();
       SharedPreferences.setMockInitialValues({});
       prefs = await SharedPreferences.getInstance();
@@ -80,6 +83,27 @@ void main() {
         await prefs.clear();
         await refreshInBackground(container, sync: sync, syncTime: const Duration(seconds: 5));
         expect(platform.scheduled.values.map((a) => a.title), ['Dentiste'], reason: 'sync: $sync');
+      }
+    });
+
+    test('writes the home-screen widget, in the week of the phone', () async {
+      final updates = <String>[];
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('timefix/widget');
+      messenger.setMockMethodCallHandler(channel, (call) async => updates.add(call.arguments as String));
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final dispatcher = TestWidgetsFlutterBinding.instance.platformDispatcher;
+      addTearDown(dispatcher.clearLocalesTestValue);
+      for (final (locales, monday) in [
+        (const [Locale('fr', 'FR')], '2026-11-09'),
+        (const [Locale('de', 'DE'), Locale('fr', 'FR')], '2026-11-09'),
+        (const [Locale('en', 'US')], '2026-11-08'),
+      ]) {
+        dispatcher.localesTestValue = locales;
+        await refreshInBackground(container, sync: false, syncTime: const Duration(seconds: 5));
+        final weeks = (jsonDecode(updates.last) as Map)['weeks'] as List;
+        final week = weeks.singleWhere((w) => (w as Map)['start'] == monday) as Map;
+        expect([for (final e in week['timed'] as List) (e as Map)['title']], contains('Dentiste'));
       }
     });
 

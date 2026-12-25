@@ -170,8 +170,12 @@ final settingsProvider =
     NotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
 
 /// Effective first day of the week ([DateTime.monday]..[DateTime.sunday]).
-int resolveFirstWeekday(BuildContext context, AppSettings settings) {
+int resolveFirstWeekday(BuildContext context, AppSettings settings) =>
+    firstWeekdayIn(MaterialLocalizations.of(context), settings);
+
+/// Same, where there is no [BuildContext].
+int firstWeekdayIn(MaterialLocalizations localizations, AppSettings settings) {
   if (settings.firstWeekday != null) return settings.firstWeekday!;
-  final idx = MaterialLocalizations.of(context).firstDayOfWeekIndex; // 0 = Sunday
+  final idx = localizations.firstDayOfWeekIndex; // 0 = Sunday
   return idx == 0 ? DateTime.sunday : idx;
 }

@@ -78,6 +78,10 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   /// Alarms already answered, should the system still report them.
   final Set<String> _answered = {};
   (String, DateTime)? _lastResponse;
+  bool _lastFromOutside = false;
+
+  /// An alert opened the app from the lock screen or another app, where the
+  /// user goes back once it is answered.
   bool _ringLaunchedByAlert = false;
   bool _ringOpenedEvent = false;
 
@@ -138,7 +142,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
       if (!mounted) return;
       // The first one ends up on top.
       for (final alert in next.reversed) {
-        _showRingScreen(alert, launchedByAlert: false);
+        _showRingScreen(alert);
       }
       // Let the system notification appear first, then look further.
       Timer(const Duration(seconds: 2), () {
@@ -180,7 +184,13 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   Future<void> _onReminderResponse(ReminderResponse response, {bool? launchedByAlert}) async {
     // Opened from the lock screen / another app: go back there afterwards.
     final background = launchedByAlert ?? !_isForeground(WidgetsBinding.instance.lifecycleState);
-    if (_isRepeated(response)) return;
+    final repeated = _isRepeated(response);
+    // The first copy of a response may seem to come from the open app.
+    _lastFromOutside = background || repeated && _lastFromOutside;
+    if (repeated) {
+      if (_lastFromOutside && _ringingIds.contains(response.alert.id)) _ringLaunchedByAlert = true;
+      return;
+    }
     final service = ref.read(reminderServiceProvider);
     final alert = await service.verify(response.alert);
     if (alert == null || !mounted) return;
@@ -196,7 +206,8 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
                 alert.type == ReminderType.alarm &&
                     await ref.read(reminderPlatformProvider).isRinging(alert.id) == true);
         if (rings) {
-          _showRingScreen(alert, launchedByAlert: background);
+          if (_lastFromOutside) _ringLaunchedByAlert = true;
+          _showRingScreen(alert);
         } else {
           await service.stop(alert);
           await _openEvent(alert);
@@ -225,16 +236,15 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     if (ringing.isEmpty) _answered.clear();
     for (final alert in ringing.reversed) {
       if (_ringingIds.contains(alert.id) || _answered.contains(_ringKey(alert))) continue;
-      _showRingScreen(alert, launchedByAlert: false);
+      _showRingScreen(alert);
     }
   }
 
-  void _showRingScreen(ReminderAlert alert, {required bool launchedByAlert}) {
+  void _showRingScreen(ReminderAlert alert) {
     final navigator = appNavigatorKey.currentState;
     final platform = ref.read(reminderPlatformProvider);
     if (navigator == null) return;
     _uncover();
-    if (launchedByAlert) _ringLaunchedByAlert = true;
     if (_ringingIds.contains(alert.id)) {
       // Already displayed (opened in the app, then the notification tapped).
       platform.enterRing();
@@ -277,7 +287,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
         .then((result) async {
       _ringingIds.remove(alert.id);
       _answered.add(_ringKey(alert));
-      if (_ringLaunchedByAlert && _ringingIds.isEmpty) _hideBehindCover(navigator);
+      if (_ringingIds.isEmpty) _hideBehindCover(navigator);
       if (result == AlarmRingScreen.openedEvent) {
         _ringOpenedEvent = true;
       } else if (_ringingIds.isEmpty) {
@@ -290,7 +300,11 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
       _ringLaunchedByAlert = false;
       _ringOpenedEvent = false;
       await platform.leaveRing(background: background);
-      _coverTimeout = Timer(background ? const Duration(seconds: 2) : Duration.zero, _uncoverIfUnlocked);
+      if (background) {
+        _coverTimeout = Timer(const Duration(seconds: 2), _uncoverIfUnlocked);
+      } else {
+        await _uncoverIfUnlocked();
+      }
     });
   }
 

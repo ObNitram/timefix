@@ -123,7 +123,7 @@ void main() {
   });
 
   testWidgets('a locked phone does not show the calendar when its alarm stops', (tester) async {
-    final platform = FakeReminderPlatform()
+    final platform = _TwicePlatform()
       ..displayed = {61}
       ..deviceLocked = true
       ..launchResponse = ReminderResponse(alert(61, 'Médicament'), ReminderAction.open);
@@ -308,6 +308,19 @@ void main() {
     final s = ReminderSettings.fromJson('{"snoozeMinutes": 5}');
     expect((s.snoozeMinutes, s.lockScreenDetails, s.backgroundRefresh), (5, true, true));
   });
+}
+
+/// Reports the alarm that launched the app twice, as Android does for a
+/// full-screen notification: first as if the app had been open.
+class _TwicePlatform extends FakeReminderPlatform {
+  @override
+  Future<void> initialize({
+    required ReminderTexts texts,
+    required void Function(ReminderResponse response) onResponse,
+  }) async {
+    await super.initialize(texts: texts, onResponse: onResponse);
+    if (launchResponse case final response?) respond(response);
+  }
 }
 
 /// Keeps reporting the alarm 64, whatever the user does.

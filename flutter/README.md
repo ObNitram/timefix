@@ -16,6 +16,7 @@ Clone de l'application mobile Google Calendar, pour Android et iOS.
 | **Premier lancement** | « Me connecter à mon serveur TimeFix » ou « Utiliser sans compte » |
 | **Synchro** | Au démarrage, au retour au premier plan, via « Actualiser », et de temps en temps quand l'app est fermée. Sans connexion, les changements des calendriers CalDAV sont gardés sur l'appareil puis envoyés |
 | **Rappels** | Trois types : **notification**, **plein écran**, **alarme** (sonne comme un réveil, Arrêter / Répéter). Délais intégrés + **presets perso**, rappels par défaut (événements / journée entière), réglages de l'alarme (sonnerie, répétition, arrêt automatique, vibration) |
+| **Widget d'écran d'accueil** | La **semaine en grille** sur Android et iOS : jours en colonnes, heures en lignes, événements de plusieurs jours en haut, ligne « maintenant ». Toucher un événement, un jour, le titre ou « + » ouvre l'app au bon endroit |
 | **Autres apps** (Android) | « Ajouter à l'agenda » et fichiers `.ics` ouverts dans l'éditeur prérempli (rien n'est enregistré sans validation), raccourci « Nouvel événement » sur l'icône, icône à thème |
 | **Paramètres** | Calendrier et durée par défaut, premier jour de la semaine, événements refusés, thème clair / sombre, couleurs du fond d'écran (Android 12+), version et licences. Français ou anglais et format de l'heure suivent le téléphone. Grandes polices et TalkBack pris en charge |
 
@@ -42,7 +43,7 @@ lib/
 │   ├── caldav/      client CalDAV et écriture des événements (ETags, RECURRENCE-ID)
 │   ├── sync/        import / synchronisation des sources
 │   ├── reminders/   programmation des rappels, actualisation en arrière-plan
-│   ├── platform/    événements proposés par d'autres apps
+│   ├── platform/    demandes venues d'autres apps ou du widget, envoi au widget
 │   └── event_service.dart   création / modification / suppression (appareil, Google ou CalDAV)
 ├── state/           providers Riverpod (données, paramètres, navigation, synchro)
 ├── ui/
@@ -52,13 +53,16 @@ lib/
 │   ├── search/      recherche
 │   ├── onboarding/  premier lancement
 │   ├── home/        écran principal, tiroir, mini-calendrier
+│   ├── home_widget/ ce que le widget d'écran d'accueil doit dessiner
 │   ├── calendars/   ajout de calendriers et de comptes
 │   ├── settings/    paramètres, gestion des comptes, modifications à vérifier
 │   ├── widgets/     éléments communs, bandeau de synchronisation
 │   └── errors.dart  messages d'erreur
 └── l10n/            traductions (app_fr.arb, app_en.arb) + code généré
 packages/
-└── timefix_reminders/   alarmes Android (Kotlin) : service qui sonne sans l'app
+├── timefix_reminders/   alarmes Android (Kotlin) : service qui sonne sans l'app
+└── timefix_widget/      widget d'écran d'accueil Android (Kotlin)
+ios/WeekWidget/          widget d'écran d'accueil iOS (SwiftUI, WidgetKit)
 ```
 
 Principes :
@@ -135,8 +139,7 @@ lui, le mot de passe circule en clair, et l'écran de connexion le signale.
 
 * Les invités sont affichés mais pas modifiables, et l'app ne permet pas de
   répondre à une invitation.
-* Pas de tâches, de pièces jointes, de visioconférence, de numéros de semaine ni
-  de widget d'écran d'accueil.
+* Pas de tâches, de pièces jointes, de visioconférence ni de numéros de semaine.
 * Sur une tablette, la recherche, l'éditeur, le détail d'un événement et les
   paramètres occupent toute la largeur de l'écran.
 * Une règle de répétition que l'écran « Répétition personnalisée » ne sait pas
@@ -148,6 +151,37 @@ lui, le mot de passe circule en clair, et l'écran de connexion le signale.
   calendriers CalDAV attendent hors ligne.
 * Seul le serveur TimeFix est testé. Les autres serveurs CalDAV devraient
   fonctionner mais ne sont pas vérifiés.
+
+## Widget « Semaine »
+
+**Ajouter le widget** : appui long sur l'écran d'accueil → Widgets → TimeFix. Sur
+Android, aussi dans Paramètres → « Ajouter le widget à l'écran d'accueil ».
+
+* Il affiche la semaine en cours, selon le premier jour choisi dans les
+  paramètres, avec les calendriers cochés dans l'app. Il suit le mode clair ou
+  sombre du téléphone et, à partir d'Android 12, les couleurs du fond d'écran.
+* **Heures affichées** : de 8 h à 19 h, et plus si un événement commence plus tôt
+  ou finit plus tard. Si le widget est trop petit pour toutes ces heures, il montre
+  celles autour de maintenant ; « ↑2 » ou « ↓1 » compte les événements qui sont
+  avant ou après.
+* **Flèches** : semaines précédentes et suivantes (de 4 semaines en arrière à 12 en
+  avant). Le lendemain, le widget revient à la semaine en cours. Sur iPhone et
+  iPad, les flèches demandent iOS 17.
+* **Mise à jour** : à chaque changement dans l'app, à chaque synchronisation (donc
+  aussi par l'actualisation en arrière-plan) et quand le jour change. La ligne
+  « maintenant » avance par quarts d'heure.
+
+Fonctionnement : l'app calcule d'avance 17 semaines (récurrences, chevauchements,
+couleurs) et les donne au widget dans un fichier JSON
+(`lib/ui/home_widget/week_snapshot.dart`). Le widget ne fait que le dessiner, sans
+lancer l'app : il reste juste pendant 12 semaines même si l'app n'est jamais
+ouverte. `test/fixtures/week_widget.json` est un exemple commun aux tests Dart,
+Kotlin et Swift.
+
+**iOS, à faire une fois dans Xcode** : choisir votre équipe (Signing & Capabilities)
+pour les deux cibles `Runner` et `WeekWidgetExtension`. Elles partagent le groupe
+`group.com.obnitram.timefix` ; si Xcode dit qu'il est déjà pris, le remplacer
+partout par le vôtre. Sans ce groupe, le widget reste vide.
 
 ## Rappels et alarmes
 

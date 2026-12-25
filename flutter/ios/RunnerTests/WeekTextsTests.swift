@@ -37,7 +37,12 @@ final class WeekTextsTests: XCTestCase {
       "Formation sécurité, Thursday, November 12, 2:00 PM – 5:00 PM, declined")
     XCTAssertEqual(Example.french.label(of: page.week.allDay[0], on: page.days[2]), "Armistice, mercredi 11 novembre")
     XCTAssertEqual(Example.french.label(ofDay: page.days[2], isToday: true), "Aujourd’hui, mercredi 11 novembre")
-    XCTAssertEqual(Example.english.label(ofHidden: 1, on: page.days[2]), "1 more event, Wednesday, November 11")
+    XCTAssertEqual(
+      Example.english.label(of: .more, count: 1, on: page.days[2]), "1 more event, Wednesday, November 11")
+    XCTAssertEqual(
+      Example.french.label(of: .earlier, count: 2, on: page.days[2]), "2 événements plus tôt, mercredi 11 novembre")
+    XCTAssertEqual(
+      Example.french.label(of: .later, count: 1, on: page.days[2]), "1 événement plus tard, mercredi 11 novembre")
   }
 
   func testATimeIsNeverCut() throws {

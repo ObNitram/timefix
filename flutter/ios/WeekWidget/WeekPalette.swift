@@ -22,7 +22,7 @@ struct WeekPalette {
     self.isDark = isDark
     self.isFlat = isFlat
     if isFlat {
-      surface = .primary.opacity(0.2)
+      surface = .clear
       text = .primary
       muted = .primary.opacity(0.75)
       accent = .primary.opacity(0.3)
@@ -67,7 +67,7 @@ struct WeekPalette {
       color = Color(hex: isOver ? past.fill : shown.fill)
       onColor = Color(hex: isOver ? past.text : shown.text)
     }
-    if event.declined == true { return Look(fill: isFlat ? .clear : surface, text: text, outline: color) }
+    if event.declined == true { return Look(fill: surface, text: text, outline: color) }
     return Look(fill: color, text: onColor)
   }
 }

@@ -51,11 +51,20 @@ final class WeekLayoutTests: XCTestCase {
         for textScale in [0.8, 1, 3] as [CGFloat] {
           let layout = layout(week, size, textScale: textScale, nowHour: 10)
           XCTAssertGreaterThanOrEqual(layout.hourHeight, WeekLayout.minHour)
-          XCTAssertGreaterThanOrEqual(layout.hours.count, 3, "\(size) \(textScale)")
+          XCTAssertGreaterThanOrEqual(layout.hours.count, 2, "\(size) \(textScale)")
           XCTAssert(isInside(layout.grid, CGRect(origin: .zero, size: size)))
           for block in week.timed {
             guard let frame = layout.frame(of: block) else { continue }
             XCTAssert(isInside(frame, layout.column(block.day)), "\(block.id) \(size)")
+          }
+          for day in 0..<7 {
+            let above = layout.markAbove(day)
+            let below = layout.markBelow(day)
+            let lanes = layout.header.maxY + layout.dayHeaderHeight + CGFloat(layout.lanes) * layout.laneHeight
+            if layout.hiddenBefore[day] > 0 { XCTAssertGreaterThanOrEqual(above.minY, lanes - 0.01, "\(size)") }
+            XCTAssertLessThanOrEqual(above.maxY, layout.grid.minY)
+            XCTAssertGreaterThanOrEqual(below.minY, layout.grid.maxY)
+            if layout.hiddenAfter[day] > 0 { XCTAssertLessThanOrEqual(below.maxY, size.height, "\(size)") }
           }
           for bar in layout.bars {
             let frame = layout.lane(bar.lane, days: bar.first...bar.last)
@@ -69,12 +78,19 @@ final class WeekLayoutTests: XCTestCase {
   func testEventsOutsideTheVisibleHoursAreCounted() throws {
     let week = try Example.page(at: "2026-11-11 10:20").week
     let layout = layout(week, CGSize(width: 338, height: 158), nowHour: 10)
-    XCTAssertEqual(layout.hours, 9..<13)
-    XCTAssert(layout.hiddenBlocks(of: week, day: 0) == (0, 1))
-    XCTAssert(layout.hiddenBlocks(of: week, day: 5) == (1, 0))
-    XCTAssert(layout.hiddenBlocks(of: week, day: 2) == (0, 0))
+    XCTAssertEqual(layout.hours, 9..<12)
+    XCTAssertEqual(layout.hiddenBefore, [0, 0, 0, 0, 0, 1, 1])
+    XCTAssertEqual(layout.hiddenAfter, [1, 0, 1, 1, 1, 0, 0])
     let hidden = week.timed.filter { layout.frame(of: $0) == nil }.map(\.id)
-    XCTAssertEqual(hidden, ["review", "training", "party", "party", "run"])
+    XCTAssertEqual(hidden, ["review", "lunch", "training", "party", "party", "run"])
+  }
+
+  /// The rows of the marks take some of the height only when there are some.
+  func testNoRowWithoutMarks() throws {
+    let empty = try Example.page(at: "2026-11-11 10:20", chosen: "2026-10-12").week
+    let grid = layout(empty, CGSize(width: 338, height: 354)).grid
+    XCTAssertEqual(grid.minY, 10 + 26 + 35 + 5)
+    XCTAssertEqual(grid.maxY, 354 - 10)
   }
 
   func testNoRowWithoutAllDayEvents() throws {
@@ -96,7 +112,7 @@ final class WeekLayoutTests: XCTestCase {
     let week = try Example.page(at: "2026-11-11 10:20").week
     let layout = layout(week, CGSize(width: 338, height: 158), nowHour: 10)
     XCTAssertEqual(layout.y(minute: 9 * 60), layout.grid.minY)
-    XCTAssertEqual(try XCTUnwrap(layout.y(minute: 13 * 60)), layout.grid.maxY, accuracy: 0.01)
+    XCTAssertEqual(try XCTUnwrap(layout.y(minute: 12 * 60)), layout.grid.maxY, accuracy: 0.01)
     XCTAssertNil(layout.y(minute: 8 * 60 + 59))
   }
 }

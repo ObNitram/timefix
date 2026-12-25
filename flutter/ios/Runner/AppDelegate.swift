@@ -32,7 +32,6 @@ import workmanager_apple
     // Plugins for the background isolate that handles "Snooze" actions.
     FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
-      WeekWidgetChannel.register(with: registry)
     }
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     WeekWidgetChannel.register(with: engineBridge.pluginRegistry)

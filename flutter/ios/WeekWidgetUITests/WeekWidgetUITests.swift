@@ -15,8 +15,10 @@ final class WeekWidgetUITests: XCTestCase {
       try addWidget()
       try useWidget()
     } catch {
-      try capture("home-failure")
-      try save(Data(home.debugDescription.utf8), as: "home-failure.txt")
+      // What to look for instead: the screen and the labels of what is on it.
+      try capture("failure")
+      let screen = app.state == .runningForeground ? app : home
+      try save(Data(screen.debugDescription.utf8), as: "failure.txt")
       throw error
     }
   }
@@ -40,7 +42,7 @@ final class WeekWidgetUITests: XCTestCase {
     let example = try CurrentExample.text(at: Date())
     let store = WeekStore(folder: try XCTUnwrap(folder, "No App Group"))
     _ = store.write(example)
-    XCTAssertEqual(store.read(), Data(example.utf8))
+    try check(store.read() == Data(example.utf8), "The example is not written")
   }
 
   private func addWidget() throws {
@@ -53,14 +55,14 @@ final class WeekWidgetUITests: XCTestCase {
     try XCTUnwrap(find(home.buttons, "Add Widget"), "No button to add a widget").tap()
 
     let search = home.searchFields.firstMatch
-    XCTAssert(search.waitForExistence(timeout: 20))
+    try check(search.waitForExistence(timeout: 20), "No gallery")
     search.tap()
     search.typeText("TimeFix")
     let result = find(home.cells, "TimeFix") ?? find(home.staticTexts, "TimeFix")
     try XCTUnwrap(result, "Not in the gallery").tap()
 
     // The sizes are pages, the largest one is the last.
-    XCTAssertNotNil(find(home.buttons, "Add Widget"))
+    try check(find(home.buttons, "Add Widget") != nil, "No sizes")
     home.swipeLeft()
     home.swipeLeft()
     try capture("home-gallery")
@@ -77,20 +79,38 @@ final class WeekWidgetUITests: XCTestCase {
     try capture("home-next-week")
     tap(try XCTUnwrap(back, "The arrow does nothing"))
 
-    let event = find(home.descendants(matching: .any), "Dentiste, ", timeout: 30)
-    tap(try XCTUnwrap(event, "No event"))
-    XCTAssert(app.wait(for: .runningForeground, timeout: 60), "An event does not open the app")
-    // Flutter draws its first page after the start.
-    sleep(10)
+    // Starts the app. The event is only in the example: the app shows its day.
+    let event = try XCTUnwrap(find(home.descendants(matching: .any), "Dentiste, ", timeout: 30), "No event")
+    let eventDay = day(in: event.label)
+    tap(event)
+    try checkApp(shows: eventDay)
     try capture("app-event")
 
     // The same with the app already running.
     XCUIDevice.shared.press(.home)
-    let today = find(home.descendants(matching: .any), "Today, ", timeout: 30)
-    tap(try XCTUnwrap(today, "No header for today"))
-    XCTAssert(app.wait(for: .runningForeground, timeout: 60), "A day does not open the app")
-    sleep(5)
+    let today = try XCTUnwrap(find(home.descendants(matching: .any), "Today, ", timeout: 30), "No header for today")
+    let todayDay = day(in: today.label)
+    tap(today)
+    try checkApp(shows: todayDay)
     try capture("app-day")
+  }
+
+  /// "Tuesday, November 10" in "Dentiste, Tuesday, November 10, 11:00 AM…".
+  private func day(in label: String) -> String {
+    label.components(separatedBy: ", ").dropFirst().prefix(2).joined(separator: ", ")
+  }
+
+  /// A tap in a widget always opens the app: only its page tells whether the
+  /// link was received.
+  private func checkApp(shows day: String) throws {
+    try check(app.wait(for: .runningForeground, timeout: 60), "The app is not open")
+    let header = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", day)).firstMatch
+    try check(header.waitForExistence(timeout: 60), "The app does not show \(day)")
+  }
+
+  /// Unlike `XCTAssert`, throws: the test stops, and saves what it sees.
+  private func check(_ isTrue: Bool, _ message: String) throws {
+    _ = try XCTUnwrap(isTrue ? true : nil, message)
   }
 
   /// The first visible element whose label is `label` (alone, after a space as

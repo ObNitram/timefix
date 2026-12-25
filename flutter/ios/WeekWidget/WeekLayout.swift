@@ -66,6 +66,12 @@ struct WeekLayout {
   let grid: CGRect
   let hours: Range<Int>
 
+  /// Events of each day before and after the visible hours. The marks "↑2" and
+  /// "↓1" have a row above and a row under the grid: over it, they would hide
+  /// the title of an event.
+  let hiddenBefore, hiddenAfter: [Int]
+  let markHeight: CGFloat
+
   /// `textScale` is the size of the text chosen in Settings, `hourLabelWidth`
   /// the width of an hour at the normal size.
   init(week: WeekSnapshot.Week, size: CGSize, textScale: CGFloat, hourLabelWidth: CGFloat, nowHour: Int?) {
@@ -82,14 +88,37 @@ struct WeekLayout {
     lanes = min((week.allDay.map(\.lane).max() ?? -1) + 1, maxLanes)
     (bars, hiddenBars) = clip(week.allDay, maxLanes: lanes)
 
-    // Half of the first hour is written above its line.
-    let top = header.maxY + dayHeaderHeight + CGFloat(lanes) * laneHeight + 5
+    let top = header.maxY + dayHeaderHeight + CGFloat(lanes) * laneHeight
     let gutter = hourLabelWidth * scale + 4
-    grid = CGRect(
-      x: margin + gutter, y: top, width: max(width - gutter, 0), height: max(size.height - 10 - top, 0))
-    hours = visibleHours(
-      from: week.hours[0], to: week.hours[1], height: grid.height, minHour: Self.minHour, maxHour: Self.maxHour,
-      nowHour: nowHour)
+    let markHeight = 11 * scale
+    var grid: CGRect
+    var hours: Range<Int>
+    var before, after: [Int]
+    var marks = (above: false, below: false)
+    var needed = marks
+    repeat {
+      // The rows of the marks leave less room, which may hide more events.
+      marks = needed
+      // Half of the first hour is written above its line.
+      let minY = top + (marks.above ? markHeight + 1 : 5)
+      let maxY = size.height - (marks.below ? markHeight + 4 : 10)
+      grid = CGRect(x: margin + gutter, y: minY, width: max(width - gutter, 0), height: max(maxY - minY, 0))
+      hours = visibleHours(
+        from: week.hours[0], to: week.hours[1], height: grid.height, minHour: Self.minHour, maxHour: Self.maxHour,
+        nowHour: nowHour)
+      before = [Int](repeating: 0, count: 7)
+      after = before
+      for block in week.timed {
+        if block.to <= hours.lowerBound * 60 { before[block.day] += 1 }
+        if block.from >= hours.upperBound * 60 { after[block.day] += 1 }
+      }
+      needed = (marks.above || before.contains { $0 > 0 }, marks.below || after.contains { $0 > 0 })
+    } while needed != marks
+    self.grid = grid
+    self.hours = hours
+    hiddenBefore = before
+    hiddenAfter = after
+    self.markHeight = markHeight
   }
 
   var hourHeight: CGFloat { grid.height / CGFloat(hours.count) }
@@ -132,13 +161,12 @@ struct WeekLayout {
     return frame.insetBy(dx: min(0.5, frame.width / 2), dy: min(0.5, frame.height / 2))
   }
 
-  /// Events of `day` that are before and after the visible hours.
-  func hiddenBlocks(of week: WeekSnapshot.Week, day: Int) -> (before: Int, after: Int) {
-    let blocks = week.timed.filter { $0.day == day }
-    return (
-      blocks.filter { $0.to <= hours.lowerBound * 60 }.count,
-      blocks.filter { $0.from >= hours.upperBound * 60 }.count
-    )
+  func markAbove(_ day: Int) -> CGRect {
+    CGRect(x: column(day).minX, y: grid.minY - 1 - markHeight, width: dayWidth, height: markHeight)
+  }
+
+  func markBelow(_ day: Int) -> CGRect {
+    CGRect(x: column(day).minX, y: grid.maxY, width: dayWidth, height: markHeight)
   }
 
   /// Size of the text of an event and number of whole lines, nil when no

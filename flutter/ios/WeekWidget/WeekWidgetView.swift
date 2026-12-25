@@ -92,8 +92,7 @@ private struct WeekGrid: View {
     }
     ForEach(0..<7, id: \.self) { day in
       if layout.hiddenBars[day] > 0 {
-        mark("+\(layout.hiddenBars[day])", count: layout.hiddenBars[day], day: day)
-          .placed(in: layout.lane(layout.lanes - 1, days: day...day))
+        mark(.more, layout.hiddenBars[day], day: day).placed(in: layout.lane(layout.lanes - 1, days: day...day))
       }
     }
   }
@@ -113,28 +112,17 @@ private struct WeekGrid: View {
       .placed(in: frame)
   }
 
-  /// "↑2" and "↓1": events that are not in the visible hours.
   @ViewBuilder
   private func marks(_ day: Int) -> some View {
-    let hidden = layout.hiddenBlocks(of: page.week, day: day)
-    let column = layout.column(day)
-    let size = CGSize(width: min(18 * scale, column.width), height: 12 * scale)
-    let x = column.maxX - size.width - 1
-    if hidden.before > 0 {
-      mark("↑\(hidden.before)", count: hidden.before, day: day)
-        .background(RoundedRectangle(cornerRadius: 3).fill(palette.surface))
-        .placed(in: CGRect(origin: CGPoint(x: x, y: layout.grid.minY + 1), size: size))
-    }
-    if hidden.after > 0 {
-      mark("↓\(hidden.after)", count: hidden.after, day: day)
-        .background(RoundedRectangle(cornerRadius: 3).fill(palette.surface))
-        .placed(in: CGRect(origin: CGPoint(x: x, y: layout.grid.maxY - size.height - 1), size: size))
-    }
+    let before = layout.hiddenBefore[day]
+    let after = layout.hiddenAfter[day]
+    if before > 0 { mark(.earlier, before, day: day).placed(in: layout.markAbove(day)) }
+    if after > 0 { mark(.later, after, day: day).placed(in: layout.markBelow(day)) }
   }
 
-  private func mark(_ text: String, count: Int, day: Int) -> some View {
+  private func mark(_ mark: WeekTexts.Mark, _ count: Int, day: Int) -> some View {
     Link(destination: WeekLink.day(texts.calendar.day(of: page.days[day])).url) {
-      Text(text)
+      Text(mark.rawValue + String(count))
         .font(.system(size: 9 * scale, weight: .semibold))
         .foregroundColor(palette.muted)
         .lineLimit(1)
@@ -142,7 +130,7 @@ private struct WeekGrid: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
     }
-    .accessibilityLabel(texts.label(ofHidden: count, on: page.days[day]))
+    .accessibilityLabel(texts.label(of: mark, count: count, on: page.days[day]))
   }
 
   @ViewBuilder

@@ -111,12 +111,20 @@ struct WeekTexts {
     return parts.joined(separator: ", ")
   }
 
-  /// The marks "↑2", "↓1" and "+3".
-  func label(ofHidden count: Int, on date: Date) -> String {
-    let events =
-      isFrench
-      ? (count == 1 ? "1 autre événement" : "\(count) autres événements")
-      : (count == 1 ? "1 more event" : "\(count) more events")
-    return "\(events), \(longDay.string(from: date))"
+  /// Signs before a number of events that are not drawn: "+3" all-day ones,
+  /// "↑2" and "↓1" before and after the visible hours.
+  enum Mark: String {
+    case more = "+", earlier = "↑", later = "↓"
+  }
+
+  func label(of mark: Mark, count: Int, on date: Date) -> String {
+    let s = count == 1 ? "" : "s"
+    let events: String
+    switch mark {
+    case .more: events = isFrench ? "autre\(s) événement\(s)" : "more event\(s)"
+    case .earlier: events = isFrench ? "événement\(s) plus tôt" : "earlier event\(s)"
+    case .later: events = isFrench ? "événement\(s) plus tard" : "later event\(s)"
+    }
+    return "\(count) \(events), \(longDay.string(from: date))"
   }
 }

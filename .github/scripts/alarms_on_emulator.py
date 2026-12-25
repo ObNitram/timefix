@@ -122,6 +122,13 @@ def tap_on(text, seconds=60):
 
 # ------------------------------------------------------------------- App
 
+def unlock():
+    def unlocked():
+        shell('input keyevent WAKEUP; wm dismiss-keyguard; input keyevent MENU')
+        return 'KeyguardShowing=true' not in shell('dumpsys activity activities')
+    wait_for('the phone is unlocked', unlocked)
+
+
 def running():
     return shell(f'pidof {APP}', check=False).strip()
 
@@ -251,7 +258,7 @@ def locked_phone(at):
     wait_for('the calendar is not left over the lock screen', lambda: displayed() is False, 30)
     screenshot('4-locked-after')
     shell(f'locksettings clear --old {PIN}')
-    shell('input keyevent WAKEUP; wm dismiss-keyguard')
+    unlock()
 
 
 def phone_in_use():

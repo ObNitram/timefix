@@ -182,6 +182,38 @@ void main() {
       expect(find.text('Annuler'), findsNothing);
     });
 
+    testWidgets('of a series leaves out a choice that would change nothing', (tester) async {
+      // The working days cannot follow one of them to another working day.
+      await repo.upsertEvent(testEvent('Cours', at(9, 14), at(9, 15), rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'));
+      await openApp(tester, view: CalendarViewMode.week, repository: repo);
+      await moveEvent(tester, at(11, 14, 30), at(12, 14, 30));
+      expect(find.text('Cet événement'), findsOneWidget);
+      expect(find.text('Tous les événements'), findsNothing);
+      await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+      await tester.pumpAndSettle();
+      // From the first one on is the whole series.
+      await moveEvent(tester, at(9, 14, 30), at(10, 14, 30));
+      expect(find.text('Cet événement'), findsOneWidget);
+      expect(find.text('Cet événement et les suivants'), findsNothing);
+      await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+      await tester.pumpAndSettle();
+      // They can all move to another time.
+      await moveEvent(tester, at(11, 14, 30), at(11, 16, 30));
+      await tester.tap(find.text('Tous les événements'));
+      await tester.tap(find.widgetWithText(TextButton, 'OK'));
+      await tester.pumpAndSettle();
+      expect((await repo.getEvent('Cours'))!.start, at(9, 16));
+    });
+
+    testWidgets('cannot be undone once the event was deleted', (tester) async {
+      await openApp(tester, view: CalendarViewMode.week, repository: repo);
+      await moveEvent(tester, at(10, 12, 30), at(12, 15));
+      await repo.deleteEvent('Point');
+      await tester.tap(find.text('Annuler'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cet événement a été supprimé ailleurs.'), findsOneWidget);
+    });
+
     testWidgets('a second finger does not zoom under it', (tester) async {
       await openApp(tester, view: CalendarViewMode.week, repository: repo);
       final height = gridOf(tester).hourHeight;

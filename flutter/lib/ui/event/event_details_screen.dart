@@ -33,6 +33,9 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
   /// then closes by itself: the occurrence may have disappeared meanwhile.
   bool _changing = false;
 
+  /// True while the server is asked to delete the event.
+  bool _deleting = false;
+
   void _onReloaded(ReloadedOccurrence reloaded) {
     final (event, occurrence) = reloaded;
     if (occurrence != null || _changing || !mounted) return;
@@ -73,7 +76,7 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
         final l10n = context.l10n;
         final event = occurrence.event;
         var scope = RecurrenceScope.all;
-        if (event.isRecurring || event.recurringRemoteId != null) {
+        if (event.isPartOfSeries) {
           final s = await askRecurrenceScope(
             context,
             title: l10n.deleteRecurringTitle,
@@ -84,8 +87,10 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
         } else if (!await confirmDialog(context, title: l10n.deleteEventTitle, confirmLabel: l10n.delete)) {
           return false;
         }
+        if (!mounted) return false;
         final service = ref.read(eventServiceProvider);
         final revision = ref.read(dataRevisionProvider.notifier);
+        setState(() => _deleting = true);
         try {
           final outcome = await service.delete(occurrence, scope: scope);
           if (mounted) {
@@ -96,6 +101,7 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
           if (mounted) showSnack(context, describeError(context, e));
           return false;
         } finally {
+          if (mounted) setState(() => _deleting = false);
           // Even after a failure: a conflict refreshes the stored events.
           revision.bump();
         }
@@ -120,18 +126,22 @@ class _EventDetailsScreenState extends ConsumerState<EventDetailsScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        bottom: _deleting
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2))
+            : null,
         actions: [
           if (editable)
             IconButton(
               tooltip: l10n.edit,
               icon: const Icon(Icons.edit_outlined),
-              onPressed: () => _edit(occurrence),
+              onPressed: _deleting ? null : () => _edit(occurrence),
             ),
           if (editable)
             IconButton(
               tooltip: l10n.delete,
               icon: const Icon(Icons.delete_outline),
-              onPressed: () => _delete(occurrence),
+              onPressed: _deleting ? null : () => _delete(occurrence),
             ),
         ],
       ),

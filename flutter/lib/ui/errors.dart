@@ -157,6 +157,7 @@ String describeError(BuildContext context, Object e) => switch (e) {
         context.l10n.googleAccountMismatchError(actual, expected),
       InsecureUrlException(:final host) => context.l10n.insecureUrlError(host),
       CalDavRedirectException(:final target) => context.l10n.serverRedirectError('$target'),
+      SeriesCannotFollowException() => context.l10n.errorSeriesCannotFollow,
       WrongPasswordException() => context.l10n.wrongCurrentPassword,
       PasswordRejectedException(:final reason) =>
         context.l10n.passwordRejectedError(reason ?? '').trim(),

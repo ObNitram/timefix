@@ -356,10 +356,13 @@ class _WeekViewState extends ConsumerState<WeekView>
         '${formatShortDate(context, block.start)}, ${formatOccurrenceTime(context, moved)}');
     blocks.show(block);
 
+    final edited = event.copyWith(start: block.start, end: block.end);
     var scope = RecurrenceScope.all;
-    if (event.isRecurring) {
+    if (event.isPartOfSeries) {
       final chosen = await askRecurrenceScope(context,
-          title: l10n.editRecurringTitle, confirmLabel: l10n.ok);
+          title: l10n.editRecurringTitle,
+          confirmLabel: l10n.ok,
+          options: editScopes(occurrence, edited));
       if (chosen == null) {
         blocks.clear();
         return;
@@ -369,11 +372,7 @@ class _WeekViewState extends ConsumerState<WeekView>
     if (!screen.mounted) return;
     final saved = await runGuarded(screen, () async {
       try {
-        await service.update(
-          original: occurrence,
-          edited: event.copyWith(start: block.start, end: block.end),
-          scope: scope,
-        );
+        await service.update(original: occurrence, edited: edited, scope: scope);
       } finally {
         // Even when refused: the event may have been downloaded again.
         revision.bump();
@@ -390,7 +389,7 @@ class _WeekViewState extends ConsumerState<WeekView>
         content: Text(message),
         // Undoing an edit of a series would leave a second exception, or a
         // second series: only offered when it really restores what was there.
-        action: event.isRecurring
+        action: event.isPartOfSeries
             ? null
             : SnackBarAction(
                 label: l10n.undo,
@@ -404,7 +403,10 @@ class _WeekViewState extends ConsumerState<WeekView>
       runGuarded(screen, () async {
         // Read again: saving changed its version on the server.
         final stored = await container.read(repositoryProvider).getEvent(before.event.id);
-        if (stored == null) return;
+        if (stored == null) {
+          if (screen.mounted) showSnack(screen, screen.l10n.eventDeletedElsewhere);
+          return;
+        }
         try {
           await container.read(eventServiceProvider).update(
                 original: EventOccurrence(

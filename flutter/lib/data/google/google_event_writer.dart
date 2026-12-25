@@ -146,6 +146,8 @@ class GoogleEventWriter {
     final recurrence = master.recurrence ?? const <String>[];
 
     if (scope == RecurrenceScope.all || !slot.isAfter(series.start)) {
+      // Only known here: the instances do not have the rule of their series.
+      if (!seriesCanFollow(series, slot, wanted)) throw SeriesCannotFollowException();
       final changed = wholeSeries(series, slot, wanted);
       final patch = GoogleMapper.patch(series, changed,
           calendarDefaults: defaults, recurrence: recurrence);

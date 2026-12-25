@@ -137,6 +137,27 @@ void main() {
     expect(saveButton, findsNothing);
   });
 
+  testWidgets('a date before 1970 can be changed', (tester) async {
+    for (final year in [1965, 1880]) {
+      final repo = await phoneRepository([
+        CalendarEvent(
+            id: 'old', calendarId: 'phone', title: 'Naissance', allDay: true,
+            start: DateTime(year, 7, 21), end: DateTime(year, 7, 22)),
+      ]);
+      await pumpApp(tester, repository: repo);
+      final event = (await repo.getEvent('old'))!;
+      openEventEditor(appContext,
+          occurrence: EventOccurrence(event: event, start: event.start, end: event.end, color: Colors.blue));
+      await tester.pumpAndSettle();
+      await tap(tester, find.textContaining('juil. $year').first);
+      await tap(tester, find.text('25'));
+      await tap(tester, find.text('OK'));
+      await tap(tester, saveButton);
+      expect((await repo.getEvent('old'))!.start, DateTime(year, 7, 25));
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('an end before the start is shown and cannot be saved', (tester) async {
     final repo = await phoneRepository();
     await pumpApp(tester, repository: repo);
@@ -296,6 +317,31 @@ void main() {
       await tap(tester, find.text('OK'));
       final saved = (await repo.getEvent('e'))!;
       expect((saved.title, saved.rrule), ('Loyer et charges', rule));
+    });
+
+    testWidgets('all the events are not offered when they cannot follow', (tester) async {
+      final repo = await phoneRepository([
+        CalendarEvent(
+            id: 'e', calendarId: 'phone', title: 'Cours', rrule: 'FREQ=WEEKLY;BYDAY=TU,TH',
+            start: DateTime(2026, 7, 21, 9), end: DateTime(2026, 7, 21, 10)),
+      ]);
+      await pumpApp(tester, repository: repo);
+      await openExisting(tester, repo, 'e');
+      await tap(tester, find.text('Mar. 21 juil.').first);
+      await tap(tester, find.text('23').last);
+      await tap(tester, find.text('OK'));
+      await tap(tester, saveButton);
+      expect(find.text('Cet événement'), findsOneWidget);
+      expect(find.text('Tous les événements'), findsNothing);
+      await tap(tester, find.widgetWithText(TextButton, 'Annuler'));
+      // With another rule they can.
+      await tap(tester, find.textContaining('Toutes les semaines'));
+      await tap(tester, find.text('Tous les jours'));
+      await tap(tester, saveButton);
+      await tap(tester, find.text('Tous les événements'));
+      await tap(tester, find.text('OK'));
+      final saved = (await repo.getEvent('e'))!;
+      expect((saved.start, saved.rrule), (DateTime(2026, 7, 23, 9), 'FREQ=DAILY'));
     });
   });
 }

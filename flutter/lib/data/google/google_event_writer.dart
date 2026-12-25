@@ -78,9 +78,8 @@ class GoogleEventWriter {
   CalendarEvent? _mapped(gcal.Event event, CalendarInfo cal) => GoogleMapper.fromGoogle(event, cal.id,
       calendarDefaults: sync.googleDefaults(cal.id) ?? const []);
 
-  /// [deviceScope]: see `EventService.update`.
   Future<void> update(EventOccurrence original, CalendarEvent edited, RecurrenceScope scope,
-      CalendarInfo cal, CalendarSource source, {RecurrenceScope? deviceScope}) async {
+      CalendarInfo cal, CalendarSource source) async {
     final stored = original.event;
     await sync.verifyGoogleAccount(source);
     String? newKey;
@@ -98,11 +97,10 @@ class GoogleEventWriter {
       if (newKey != null) {
         await repository.setLocalReminders(
             newKey, changed ? local : reminders[localReminderKey(stored)] ?? const []);
-      } else if (deviceScope != null || changed) {
+      } else if (changed) {
         // Written only when changed: an occurrence's own entry would hide
         // later changes made for the whole series.
-        await setDeviceReminders(stored, local,
-            wholeSeries: (deviceScope ?? scope) != RecurrenceScope.thisEvent);
+        await setDeviceReminders(stored, local, wholeSeries: scope != RecurrenceScope.thisEvent);
       }
     } else if (edited.isRecurring && !stored.isPartOfSeries) {
       // A single event becomes a series: instances use the series key.

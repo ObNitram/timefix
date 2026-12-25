@@ -15,6 +15,21 @@ void main() {
   final day = DateTime(2026, 11, 6);
   DateTime at(int h, [int m = 0]) => DateTime(2026, 11, 6, h, m);
 
+  group('minutesOnDay', () {
+    test('cuts an event at the midnights', () {
+      expect(minutesOnDay(day, at(9), at(10, 30)), (start: 540, end: 630));
+      expect(minutesOnDay(day, DateTime(2026, 11, 5, 22), at(2)), (start: 0, end: 120));
+      expect(minutesOnDay(day, at(22), DateTime(2026, 11, 7, 2)), (start: 1320, end: 1440));
+      expect(minutesOnDay(day, DateTime(2026, 11, 4), DateTime(2026, 11, 9)), (start: 0, end: 1440));
+    });
+
+    test('is null on the other days', () {
+      expect(minutesOnDay(day, DateTime(2026, 11, 5, 9), DateTime(2026, 11, 5, 10)), isNull);
+      expect(minutesOnDay(day, DateTime(2026, 11, 5, 22), day), isNull);
+      expect(minutesOnDay(day, DateTime(2026, 11, 7), DateTime(2026, 11, 7, 1)), isNull);
+    });
+  });
+
   group('layoutDay', () {
     test('non overlapping events take the full width', () {
       final r = layoutDay(day, [occ('a', at(9), at(10)), occ('b', at(10), at(11))]);

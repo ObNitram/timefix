@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/date_utils.dart';
 import '../domain/models.dart';
 import 'event/event_details_screen.dart';
 import 'event/event_editor_screen.dart';
@@ -26,3 +27,8 @@ Future<bool?> openEventEditor(
         initialAllDay: allDay,
       ),
     ));
+
+/// Start proposed for an event created on [day]: the next full hour when it is
+/// today (midnight after 23:00), else 9:00.
+DateTime defaultEventStart(DateTime day, DateTime now) =>
+    DateTime(day.year, day.month, day.day, isSameDay(day, now) ? now.hour + 1 : 9);

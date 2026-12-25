@@ -1,19 +1,22 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../../core/colors.dart';
 import '../../../core/date_utils.dart';
 import '../../../domain/models.dart';
+import '../../../state/clock.dart';
 import '../../../state/providers.dart';
 import '../../../state/settings.dart';
 import '../../format.dart';
 import '../../layout/lane_layout.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
-import 'day_sheet.dart';
+import '../../widgets/event_look.dart';
 
-/// Month view: a 5–6 week grid with event bars. Swipe to change month.
+/// Month view: a 4–6 week grid with event bars. Swipe to change month, tap a
+/// day to open it.
 class MonthView extends ConsumerStatefulWidget {
   const MonthView({super.key});
 
@@ -26,8 +29,17 @@ class _MonthViewState extends ConsumerState<MonthView> {
   late final PageController _controller = PageController(initialPage: _basePage);
   late final DateTime _anchorMonth = startOfMonth(ref.read(focusedDateProvider));
 
+  /// Date asked for by [_jumpTo] while the pages scroll to it: the months
+  /// crossed on the way must not replace it.
+  DateTime? _pendingJump;
+
   DateTime _monthForPage(int page) =>
       DateTime(_anchorMonth.year, _anchorMonth.month + page - _basePage, 1);
+
+  int _pageOf(DateTime date) =>
+      _basePage +
+      (date.year - _anchorMonth.year) * 12 +
+      (date.month - _anchorMonth.month);
 
   @override
   void dispose() {
@@ -36,21 +48,41 @@ class _MonthViewState extends ConsumerState<MonthView> {
   }
 
   void _onPageChanged(int page) {
-    final month = _monthForPage(page);
-    final today = DateTime.now();
-    ref.read(focusedDateProvider.notifier).set(isSameMonth(month, today) ? today : month);
+    final pending = _pendingJump;
+    if (pending != null) {
+      if (_pageOf(pending) == page) _pendingJump = null;
+      return;
+    }
+    _focusPage(page);
+  }
+
+  void _focusPage(int page) {
+    final today = ref.read(todayProvider);
+    ref
+        .read(focusedDateProvider.notifier)
+        .set(_pageOf(today) == page ? today : _monthForPage(page));
+  }
+
+  /// The user takes over a jump that is still scrolling.
+  bool _onPagerScrollStart(ScrollStartNotification n) {
+    if (n.depth == 0 && n.dragDetails != null && _pendingJump != null) {
+      _pendingJump = null;
+      _focusPage(_controller.page!.round());
+    }
+    return false;
   }
 
   void _jumpTo(DateTime date) {
-    final page = _basePage +
-        (date.year - _anchorMonth.year) * 12 +
-        (date.month - _anchorMonth.month);
+    final page = _pageOf(date);
     final current = _controller.page?.round() ?? _basePage;
-    if ((page - current).abs() <= 2) {
-      _controller.animateToPage(page,
-          duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
-    } else {
-      _controller.jumpToPage(page);
+    if (page != current) {
+      _pendingJump = date;
+      if ((page - current).abs() <= 2) {
+        _controller.animateToPage(page,
+            duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+      } else {
+        _controller.jumpToPage(page);
+      }
     }
     ref.read(focusedDateProvider.notifier).set(date);
   }
@@ -61,52 +93,92 @@ class _MonthViewState extends ConsumerState<MonthView> {
     ref.listen(jumpProvider, (_, next) {
       if (next != null) _jumpTo(next.date);
     });
-    return Column(
-      children: [
-        _WeekdayHeader(firstWeekday: firstWeekday),
-        Expanded(
-          child: PageView.builder(
-            controller: _controller,
-            onPageChanged: _onPageChanged,
-            itemBuilder: (context, page) =>
-                _MonthPage(month: _monthForPage(page), firstWeekday: firstWeekday),
-          ),
+    return MediaQuery.withClampedTextScaling(
+      // Beyond that, the days are too narrow for the text to be of any use.
+      maxScaleFactor: 1.3,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            _WeekdayHeader(firstWeekday: firstWeekday),
+            Expanded(
+              child: NotificationListener<ScrollStartNotification>(
+                onNotification: _onPagerScrollStart,
+                child: PageView.builder(
+                  controller: _controller,
+                  onPageChanged: _onPageChanged,
+                  itemBuilder: (context, page) =>
+                      _MonthPage(month: _monthForPage(page), firstWeekday: firstWeekday),
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
 
-class _WeekdayHeader extends StatelessWidget {
+class _WeekdayHeader extends ConsumerWidget {
   const _WeekdayHeader({required this.firstWeekday});
   final int firstWeekday;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final today = DateTime.now();
+    final today = ref.watch(todayProvider);
     final start = startOfWeek(today, firstWeekday);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          for (var i = 0; i < 7; i++)
-            Expanded(
-              child: Center(
-                child: Text(
-                  DateFormat.EEEEE(context.localeName).format(addDays(start, i)).toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: scheme.mutedText,
+    final sameMonth = isSameMonth(ref.watch(focusedDateProvider), today);
+    // The cells read out their full date.
+    return ExcludeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            for (var i = 0; i < 7; i++)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    DateFormat.EEEEE(context.localeName).format(addDays(start, i)).toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: sameMonth && addDays(start, i) == today
+                          ? scheme.primary
+                          : scheme.mutedText,
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
+
+/// Sizes of the content of a day, following the font size and the width of
+/// the screen.
+class _MonthMetrics {
+  _MonthMetrics(BuildContext context, double cellWidth)
+      : roomy = cellWidth >= 96,
+        _scaler = MediaQuery.textScalerOf(context);
+
+  /// Large cells (tablet, phone in landscape).
+  final bool roomy;
+  final TextScaler _scaler;
+
+  double get chipFontSize => roomy ? 12 : 11;
+  double get dayNumberSize => roomy ? 26 : 22;
+
+  double get headerHeight => (_scaler.scale(dayNumberSize) + 5).ceilToDouble();
+  double get laneHeight => (_scaler.scale(chipFontSize) * 1.15 + (roomy ? 5 : 3)).ceilToDouble();
+  static const laneGap = 2.0;
+
+  /// Room for the number and two events: smaller rows scroll instead.
+  double get minRowHeight => headerHeight + 2 * (laneHeight + laneGap) + 4;
+
+  int lanesIn(double rowHeight) => ((rowHeight - headerHeight - 4) / (laneHeight + laneGap)).floor();
 }
 
 class _MonthPage extends ConsumerWidget {
@@ -121,18 +193,27 @@ class _MonthPage extends ConsumerWidget {
     final gridStart = monthGridStart(month, firstWeekday);
     final range = DateRange(gridStart, addDays(gridStart, rows * 7));
     final occurrences = ref.watch(occurrencesProvider(range)).value ?? const [];
-    return Column(
-      children: [
-        for (var r = 0; r < rows; r++)
-          Expanded(
-            child: _MonthWeekRow(
-              weekStart: addDays(gridStart, r * 7),
-              month: month,
-              occurrences: occurrences,
-            ),
-          ),
-      ],
-    );
+    return LayoutBuilder(builder: (context, constraints) {
+      final metrics = _MonthMetrics(context, constraints.maxWidth / 7);
+      final rowHeight = math.max(constraints.maxHeight / rows, metrics.minRowHeight);
+      return SingleChildScrollView(
+        primary: false,
+        child: Column(
+          children: [
+            for (var r = 0; r < rows; r++)
+              SizedBox(
+                height: rowHeight,
+                child: _MonthWeekRow(
+                  weekStart: addDays(gridStart, r * 7),
+                  month: month,
+                  occurrences: occurrences,
+                  metrics: metrics,
+                ),
+              ),
+          ],
+        ),
+      );
+    });
   }
 }
 
@@ -141,139 +222,184 @@ class _MonthWeekRow extends StatelessWidget {
     required this.weekStart,
     required this.month,
     required this.occurrences,
+    required this.metrics,
   });
 
   final DateTime weekStart;
   final DateTime month;
   final List<EventOccurrence> occurrences;
-
-  static const _dayHeaderHeight = 26.0;
-  static const _laneHeight = 16.0;
-  static const _laneGap = 2.0;
+  final _MonthMetrics metrics;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final today = dateOnly(DateTime.now());
     final layout = layoutLanes(weekStart, 7, occurrences);
+    final laneExtent = metrics.laneHeight + _MonthMetrics.laneGap;
 
     return LayoutBuilder(builder: (context, constraints) {
       final colW = constraints.maxWidth / 7;
-      final available = constraints.maxHeight - _dayHeaderHeight - 2;
-      final maxLanes = (available / (_laneHeight + _laneGap)).floor();
+      final maxLanes = metrics.lanesIn(constraints.maxHeight);
       final clip = layout.clip(maxLanes);
 
       return Stack(
         children: [
-          // Day cells (tap → day sheet).
           Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (var d = 0; d < 7; d++)
                 Expanded(
                   child: _DayCell(
+                    key: ValueKey(addDays(weekStart, d)),
                     day: addDays(weekStart, d),
                     inMonth: isSameMonth(addDays(weekStart, d), month),
-                    isToday: addDays(weekStart, d) == today,
-                    leftBorder: d > 0,
+                    occurrences: occurrences,
+                    metrics: metrics,
                   ),
                 ),
             ],
           ),
-          for (final item in clip.visible)
-            Positioned(
-              top: _dayHeaderHeight + item.lane * (_laneHeight + _laneGap),
-              left: item.firstDay * colW + 2,
-              width: item.span * colW - 4,
-              height: _laneHeight,
-              child: IgnorePointer(child: _MonthChip(item: item)),
-            ),
-          for (var d = 0; d < 7; d++)
-            if (clip.hiddenPerDay[d] > 0 && maxLanes > 0)
-              Positioned(
-                top: _dayHeaderHeight + (maxLanes - 1) * (_laneHeight + _laneGap),
-                left: d * colW + 2,
-                width: colW - 4,
-                height: _laneHeight,
-                child: IgnorePointer(
-                  child: Text(
-                    context.l10n.moreEvents(clip.hiddenPerDay[d]),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11, color: scheme.mutedText, fontWeight: FontWeight.w500),
-                  ),
+          // Drawn above the cells, which take the taps and say the events of
+          // their day to screen readers.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Stack(
+                  children: [
+                    for (final item in clip.visible)
+                      Positioned(
+                        top: metrics.headerHeight + item.lane * laneExtent,
+                        left: item.firstDay * colW + 2,
+                        width: item.span * colW - 4,
+                        height: metrics.laneHeight,
+                        child: _MonthChip(item: item, fontSize: metrics.chipFontSize),
+                      ),
+                    for (var d = 0; d < 7; d++)
+                      if (clip.hiddenPerDay[d] > 0)
+                        Positioned(
+                          top: metrics.headerHeight + (maxLanes - 1) * laneExtent,
+                          left: d * colW + 2,
+                          width: colW - 4,
+                          height: metrics.laneHeight,
+                          child: Text(
+                            context.l10n.moreEvents(clip.hiddenPerDay[d]),
+                            maxLines: 1,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: metrics.chipFontSize,
+                              height: 1.15,
+                              color: scheme.mutedText,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                  ],
                 ),
               ),
+            ),
+          ),
         ],
       );
     });
   }
 }
 
-class _DayCell extends StatelessWidget {
+class _DayCell extends ConsumerWidget {
   const _DayCell({
+    super.key,
     required this.day,
     required this.inMonth,
-    required this.isToday,
-    required this.leftBorder,
+    required this.occurrences,
+    required this.metrics,
   });
 
   final DateTime day;
   final bool inMonth;
-  final bool isToday;
-  final bool leftBorder;
+
+  /// Of the whole month.
+  final List<EventOccurrence> occurrences;
+  final _MonthMetrics metrics;
+
+  /// "mardi 10 novembre, aujourd'hui, 5 événements : Réunion 09:00, …"
+  String _semanticLabel(BuildContext context, bool isToday) {
+    final l10n = context.l10n;
+    final range = dayRange(day);
+    final events = occurrences.where((o) => range.overlaps(o.start, o.end)).toList();
+    final date = spokenDate(context, day);
+    final titles = events
+        .take(3)
+        .map((o) => o.allDay
+            ? eventTitle(context, o.event)
+            : '${eventTitle(context, o.event)} ${formatTime(context, o.start)}')
+        .join(', ');
+    return '${isToday ? l10n.todayWithDate(date) : date}, '
+        '${l10n.eventCount(events.length)}${events.isEmpty ? '' : ': $titles'}';
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: () => showDaySheet(context, day),
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(
-            top: BorderSide(color: scheme.gridLine),
-            left: leftBorder ? BorderSide(color: scheme.gridLine) : BorderSide.none,
+    final isToday = day == ref.watch(todayProvider);
+    void open() => ref.read(activeViewProvider.notifier).openDay(day);
+    return Semantics(
+      container: true,
+      button: true,
+      label: _semanticLabel(context, isToday),
+      onTap: open,
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: Material(
+          color: inMonth ? scheme.gridCell : scheme.gridCellMuted,
+          borderRadius: BorderRadius.circular(metrics.roomy ? 12 : 8),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: open,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 1.5),
+                child: DayNumber(
+                  day: day.day,
+                  isToday: isToday,
+                  size: metrics.dayNumberSize,
+                  fontSize: metrics.roomy ? 14 : 12,
+                  muted: !inMonth,
+                ),
+              ),
+            ),
           ),
-        ),
-        alignment: Alignment.topCenter,
-        padding: const EdgeInsets.only(top: 3),
-        child: DayNumber(
-          day: day.day,
-          isToday: isToday,
-          size: 22,
-          fontSize: 12,
-          muted: !inMonth,
         ),
       ),
     );
   }
 }
 
-class _MonthChip extends StatelessWidget {
-  const _MonthChip({required this.item});
+class _MonthChip extends ConsumerWidget {
+  const _MonthChip({required this.item, required this.fontSize});
+
   final LaneItem item;
+  final double fontSize;
 
   @override
-  Widget build(BuildContext context) {
-    final o = item.occurrence;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 3),
-      alignment: Alignment.centerLeft,
-      decoration: BoxDecoration(
-        color: o.color,
-        borderRadius: BorderRadius.horizontal(
-          left: Radius.circular(item.continuesBefore ? 0 : 4),
-          right: Radius.circular(item.continuesAfter ? 0 : 4),
-        ),
-      ),
-      child: Text(
-        eventTitle(context, o.event),
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.clip,
-        style: TextStyle(
-          fontSize: 11,
-          height: 1.1,
-          color: onColor(o.color),
-          fontWeight: FontWeight.w500,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = EventLook.watch(context, ref, item.occurrence);
+    return DecoratedBox(
+      decoration: ShapeDecoration(color: look.background, shape: look.shape(barRadius(item, 5))),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                eventTitle(context, item.occurrence.event),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.clip,
+                style: look.text(fontSize, weight: FontWeight.w500).copyWith(height: 1.15),
+              ),
+            ),
+            if (look.pending) NotSyncedMark(color: look.foreground, size: 10),
+          ],
         ),
       ),
     );

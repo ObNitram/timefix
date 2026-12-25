@@ -35,12 +35,14 @@ class TimefixApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(settingsProvider.select((s) => s.themeMode));
+    final dynamicColor = ref.watch(settingsProvider.select((s) => s.dynamicColor));
+    final wallpaper = dynamicColor ? ref.watch(wallpaperSchemesProvider).value : null;
     return MaterialApp(
       navigatorKey: appNavigatorKey,
       onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
+      theme: buildTheme(Brightness.light, wallpaper: wallpaper?.light),
+      darkTheme: buildTheme(Brightness.dark, wallpaper: wallpaper?.dark),
       themeMode: themeMode,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,

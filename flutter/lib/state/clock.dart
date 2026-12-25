@@ -38,3 +38,23 @@ class Today extends Notifier<DateTime> {
 }
 
 final todayProvider = NotifierProvider<Today, DateTime>(Today.new);
+
+/// The current time, renewed at every minute ("now" line, past events).
+class CurrentMinute extends Notifier<DateTime> {
+  Timer? _timer;
+
+  @override
+  DateTime build() {
+    ref.onDispose(() => _timer?.cancel());
+    return _read(ref.watch(clockProvider));
+  }
+
+  DateTime _read(DateTime Function() clock) {
+    final now = clock();
+    _timer = Timer(Duration(seconds: 60 - now.second), () => state = _read(clock));
+    return DateTime(now.year, now.month, now.day, now.hour, now.minute);
+  }
+}
+
+final currentMinuteProvider =
+    NotifierProvider<CurrentMinute, DateTime>(CurrentMinute.new, isAutoDispose: true);

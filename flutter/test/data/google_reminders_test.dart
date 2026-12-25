@@ -128,10 +128,7 @@ void main() {
     expect((await repo.localReminders()).containsKey(first.event.id), isFalse);
 
     // The alarm is removed for the whole series.
-    await events.update(
-        original: await occ('S_1'),
-        edited: first.event.copyWith(title: 'Gym', reminders: const []),
-        deviceScope: RecurrenceScope.all);
+    await events.setDeviceReminders((await occ('S_1')).event, const [], wholeSeries: true);
     final local = await repo.localReminders();
     expect(local, isEmpty);
     expect(effectiveReminders((await occ('S_2')).event, local), isEmpty);

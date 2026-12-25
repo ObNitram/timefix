@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timefix/app.dart';
 import 'package:timefix/core/colors.dart';
@@ -20,6 +24,35 @@ import 'fakes/fake_caldav_server.dart';
 import 'fakes/fake_google_gateway.dart';
 
 export 'fakes/fake_google_gateway.dart';
+
+/// Loads the real Roboto and Material Icons fonts: the letters of the default
+/// test font are all squares of the same width.
+Future<void> loadAppFonts() async {
+  // Beside the test engine, in the cache of the SDK that runs the tests.
+  final artifacts = File(Platform.resolvedExecutable).parent.parent.parent.path;
+  Future<ByteData> load(String file) async =>
+      ByteData.sublistView(await File('$artifacts/material_fonts/$file').readAsBytes());
+  final roboto = FontLoader('Roboto')
+    ..addFont(load('Roboto-Regular.ttf'))
+    ..addFont(load('Roboto-Medium.ttf'))
+    ..addFont(load('Roboto-Bold.ttf'));
+  await roboto.load();
+  await (FontLoader('MaterialIcons')..addFont(load('MaterialIcons-Regular.otf'))).load();
+}
+
+/// The app goes to the background, through all the states a phone reports.
+void leaveApp(WidgetTester tester) {
+  for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
+}
+
+/// The app comes back on screen.
+void returnToApp(WidgetTester tester) {
+  for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+  }
+}
 
 /// Repository with a local source, two calendars and a few events around
 /// today.

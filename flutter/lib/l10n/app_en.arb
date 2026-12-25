@@ -24,7 +24,6 @@
   "ok": "OK",
   "discardChangesTitle": "Discard changes?",
   "discard": "Discard",
-  "keepEditing": "Keep editing",
   "deleteEventTitle": "Delete this event?",
   "deleteRecurringTitle": "Delete recurring event",
   "editRecurringTitle": "Edit recurring event",
@@ -47,7 +46,7 @@
   "repeatOnDays": "{base} on {days}",
   "repeatUntil": "{base}, until {date}",
   "repeatCount": "{count, plural, =1{{base}, once} other{{base}, {count} times}}",
-  "nothingPlanned": "Nothing planned",
+  "nothingPlanned": "Nothing planned. Tap to create an event.",
   "moreEvents": "+{count}",
   "readOnlyCalendar": "Read-only calendar",
   "sourceIcal": "Subscribe with an iCal URL",
@@ -91,7 +90,6 @@
   "sourceTypeIcal": "iCal subscription",
   "noWritableCalendar": "No editable calendar. Connect your TimeFix server or a Google account, or create a calendar on this device.",
   "seriesInstanceNote": "Only this occurrence of the series will be changed.",
-  "noEvents": "No events",
   "openMenu": "Open menu",
   "goToToday": "Jump to today",
   "newEvent": "New event",
@@ -147,7 +145,6 @@
   "unitDays": "days",
   "unitWeeks": "weeks",
   "daysBefore": "Days before",
-  "atTime": "Time",
   "fullScreenIosNote": "On iPhone: time-sensitive notification, no full screen.",
   "alarmIosNote": "On iPhone: system alarm on iOS 26 and later, time-sensitive notification before.",
   "defaultReminders": "Default reminders",
@@ -175,7 +172,6 @@
   "permissionAlarmKit": "Alarms (iOS 26 and later)",
   "permissionGranted": "Allowed",
   "permissionDenied": "Not allowed",
-  "permissionUnsupported": "Not available on this device",
   "grant": "Allow",
   "testSection": "Test",
   "testPush": "Test a notification",
@@ -196,7 +192,6 @@
   "notificationStartsNow": "Starting now",
   "remindersDeviceOnly": "Reminders saved on this device only.",
   "deviceRemindersScopeTitle": "Apply this device's reminders to",
-  "snoozedUntil": "Snoozed until {time}",
   "alarmSnoozeShort": "Snooze",
   "notificationPermissionHint": "Allow notifications to receive your reminders.",
   "fullScreenPermissionHint": "Full-screen reminders and alarms need a permission to show over the lock screen.",
@@ -352,5 +347,67 @@
   "remindersExactBanner": "Your reminders may arrive late without the \"Alarms & reminders\" permission.",
   "notNow": "Not now",
   "fileWithoutEvent": "This file contains no readable event.",
-  "fileWithSeveralEvents": "This file contains several events: only the first one is opened."
+  "fileWithSeveralEvents": "This file contains several events: only the first one is opened.",
+  "viewDay": "Day",
+  "viewThreeDays": "3 days",
+  "chooseDate": "Choose a date",
+  "undo": "Undo",
+  "eventMoved": "Moved: {when}",
+  "@eventMoved": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "notSynced": "Not synced yet",
+  "declinedEvent": "Declined",
+  "dayOfEvent": "{title} (day {day}/{total})",
+  "@dayOfEvent": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "day": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "todayWithDate": "{date}, today",
+  "@todayWithDate": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "eventCount": "{count, plural, =0{no events} =1{1 event} other{{count} events}}",
+  "@eventCount": {
+    "placeholders": {
+      "count": {
+        "type": "num"
+      }
+    }
+  },
+  "createEventOn": "Create an event on {date}",
+  "@createEventOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "createAllDayEventOn": "Create an all-day event on {date}",
+  "@createAllDayEventOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "showMoreAllDay": "Show all all-day events",
+  "showLessAllDay": "Show fewer all-day events"
 }

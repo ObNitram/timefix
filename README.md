@@ -4,7 +4,7 @@ Clone mobile de Google Calendar.
 
 | Dossier | Contenu | État |
 |---|---|---|
-| [`flutter/`](flutter/README.md) | Application mobile Android / iOS (Flutter) : planning, semaine, mois ; calendriers locaux, iCal, Google et CalDAV | ✅ |
+| [`flutter/`](flutter/README.md) | Application mobile Android / iOS (Flutter) : planning, jour, 3 jours, semaine, mois ; calendriers locaux, iCal, Google et CalDAV | ✅ |
 | [`backend/`](backend/README.md) | Serveur CalDAV auto-hébergé en C# (ASP.NET Core), Docker, PostgreSQL ou SQLite | ✅ |
 
 Démarrage rapide du serveur :

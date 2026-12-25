@@ -125,9 +125,14 @@ final defaultCalendarProvider = Provider<CalendarInfo?>((ref) {
 });
 
 /// Occurrences of visible calendars overlapping a range, sorted by start.
+///
+/// Kept for a few minutes after the last use: a day or a week that comes back
+/// on screen is complete from its first frame.
 final occurrencesProvider =
     FutureProvider.family<List<EventOccurrence>, DateRange>((ref, range) async {
+  _keepAliveFor(ref, const Duration(minutes: 5));
   ref.watch(dataRevisionProvider);
+  final showDeclined = ref.watch(settingsProvider.select((s) => s.showDeclined));
   final calendars = await ref.watch(calendarsProvider.future);
   final visible = {
     for (final c in calendars)
@@ -136,8 +141,19 @@ final occurrencesProvider =
   if (visible.isEmpty) return const [];
   final events =
       await ref.watch(repositoryProvider).eventsForRange(range, visible.keys.toSet());
-  return expandEvents(events, visible, range);
+  return expandEvents(
+      showDeclined ? events : events.where((e) => !e.isDeclined), visible, range);
 }, isAutoDispose: true);
+
+/// Delays the disposal of an auto-dispose provider by [duration] once nothing
+/// listens to it any more.
+void _keepAliveFor(Ref ref, Duration duration) {
+  final link = ref.keepAlive();
+  Timer? timer;
+  ref.onCancel(() => timer = Timer(duration, link.close));
+  ref.onResume(() => timer?.cancel());
+  ref.onDispose(() => timer?.cancel());
+}
 
 /// Changes made offline and not sent to the server yet.
 final pendingChangesProvider = FutureProvider<PendingChanges>((ref) {
@@ -149,10 +165,42 @@ final pendingChangesProvider = FutureProvider<PendingChanges>((ref) {
 // Navigation state
 // -----------------------------------------------------------------------------
 
-/// Date currently shown by the active view (drives the app bar title).
+/// The view on screen: the one chosen in the menu, or the Day view of a day
+/// opened from another view. The latter is left with "back" and is not the
+/// view the app starts on next time.
+class ActiveView extends Notifier<CalendarViewMode> {
+  @override
+  CalendarViewMode build() => ref.watch(settingsProvider.select((s) => s.viewMode));
+
+  void select(CalendarViewMode mode) {
+    ref.read(settingsProvider.notifier).setViewMode(mode);
+    state = mode;
+  }
+
+  void openDay(DateTime day) {
+    // Before the view changes: the new view starts on the focused date.
+    ref.read(focusedDateProvider.notifier).set(day);
+    state = CalendarViewMode.day;
+  }
+
+  /// Back from the day opened with [openDay].
+  void back() => state = ref.read(settingsProvider).viewMode;
+}
+
+final activeViewProvider = NotifierProvider<ActiveView, CalendarViewMode>(ActiveView.new);
+
+/// Date currently shown by the active view (drives the app bar title). Follows
+/// today when the day changes, unless the user is looking at another date.
 class FocusedDate extends Notifier<DateTime> {
   @override
-  DateTime build() => dateOnly(ref.read(clockProvider)());
+  DateTime build() {
+    ref.listen(todayProvider, (previous, today) {
+      if (state != previous) return;
+      state = today;
+      ref.read(jumpProvider.notifier).jumpTo(today);
+    });
+    return ref.read(todayProvider);
+  }
 
   void set(DateTime date) {
     final d = dateOnly(date);

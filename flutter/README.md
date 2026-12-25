@@ -6,8 +6,9 @@ Clone de l'application mobile Google Calendar, pour Android et iOS.
 
 | Domaine | Détail |
 |---|---|
-| **Vues** | **Planning** (liste infinie dans les deux sens, bannières de mois illustrées, ligne « maintenant »), **Semaine** (grille horaire, zone « toute la journée », événements qui se chevauchent côte à côte, swipe entre semaines, zoom à deux doigts), **Mois** (grille 5–6 semaines, barres multi-jours continues, « +N », feuille de détail du jour) |
-| **Navigation** | Tiroir latéral (vues + calendriers à cocher), titre du mois cliquable avec mini-calendrier, bouton « aujourd'hui », recherche |
+| **Vues** | **Planning** (liste infinie dans les deux sens, bannières de mois illustrées, ligne « maintenant »), **Jour**, **3 jours** et **Semaine** (grille horaire, zone « toute la journée », événements qui se chevauchent côte à côte, zoom à deux doigts), **Mois** (barres multi-jours continues, « +N », toucher un jour ouvre la vue Jour) |
+| **Grille horaire** | Appui long pour déplacer un événement (par quarts d'heure, d'un jour à l'autre), poignées pour changer le début ou la fin, « Annuler » ; toucher une case libre place un nouvel événement, le toucher encore ouvre l'éditeur |
+| **Navigation** | Tiroir latéral (vues + calendriers à cocher), titre du mois cliquable avec mini-calendrier, bouton « aujourd'hui », recherche ; sur grand écran, panneau latéral avec le mois et les calendriers |
 | **Événements** | Création / modification / suppression, journée entière, multi-jours, fuseau horaire, lieu, description, 24 couleurs ; déplacement entre calendriers. Une fin avant le début est signalée, jamais corrigée en silence. Les invités et leurs réponses s'affichent en lecture seule |
 | **Récurrence** | Choix rapides ou répétition personnalisée : tous les N jours / semaines / mois / ans, jours de la semaine, « le 21 » ou « le troisième mardi » ou « le dernier mardi », fin à une date ou après N fois. Les règles venues d'autres apps sont décrites et gardées telles quelles. Modification ou suppression de « cet événement », « cet événement et les suivants » ou « tous les événements » |
 | **Recherche** | Titre, lieu et description ; aujourd'hui et les prochains événements d'abord (prochaine date des séries), les passés ensuite |
@@ -16,7 +17,7 @@ Clone de l'application mobile Google Calendar, pour Android et iOS.
 | **Synchro** | Au démarrage, au retour au premier plan, via « Actualiser », et de temps en temps quand l'app est fermée. Sans connexion, les changements des calendriers CalDAV sont gardés sur l'appareil puis envoyés |
 | **Rappels** | Trois types : **notification**, **plein écran**, **alarme** (sonne comme un réveil, Arrêter / Répéter). Délais intégrés + **presets perso**, rappels par défaut (événements / journée entière), réglages de l'alarme (sonnerie, répétition, arrêt automatique, vibration) |
 | **Autres apps** (Android) | « Ajouter à l'agenda » et fichiers `.ics` ouverts dans l'éditeur prérempli (rien n'est enregistré sans validation), raccourci « Nouvel événement » sur l'icône, icône à thème |
-| **Paramètres** | Calendrier et durée par défaut, premier jour de la semaine, événements refusés, thème clair / sombre, couleurs du fond d'écran (Android 12+), version et licences. Français ou anglais et format de l'heure suivent le téléphone |
+| **Paramètres** | Calendrier et durée par défaut, premier jour de la semaine, événements refusés, thème clair / sombre, couleurs du fond d'écran (Android 12+), version et licences. Français ou anglais et format de l'heure suivent le téléphone. Grandes polices et TalkBack pris en charge |
 
 ## Démarrage
 
@@ -45,7 +46,7 @@ lib/
 │   └── event_service.dart   création / modification / suppression (appareil, Google ou CalDAV)
 ├── state/           providers Riverpod (données, paramètres, navigation, synchro)
 ├── ui/
-│   ├── views/       planning, semaine, mois
+│   ├── views/       planning, grille horaire (jour, 3 jours, semaine), mois
 │   ├── layout/      algorithmes de placement (chevauchements, couloirs multi-jours)
 │   ├── event/       détail et éditeur d'événement, répétition personnalisée
 │   ├── search/      recherche

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../format.dart';
-import 'package:intl/intl.dart';
 
 /// Illustrated banner displayed at the start of each month in the schedule
 /// view (a drawn landscape whose colors follow the seasons).
@@ -17,12 +16,12 @@ class MonthBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = _palettes[month.month - 1];
-    final now = DateTime.now();
-    final pattern = month.year == now.year ? DateFormat.MMMM : DateFormat.yMMMM;
-    final label = capitalize(pattern(context.localeName).format(month));
+    final label = formatMonthTitle(context, month);
     return Container(
       height: height,
       margin: const EdgeInsets.only(top: 8, bottom: 8),
+      clipBehavior: Clip.hardEdge,
+      decoration: const BoxDecoration(),
       child: CustomPaint(
         painter: _LandscapePainter(palette, month.month),
         child: Align(
@@ -88,14 +87,14 @@ class _LandscapePainter extends CustomPainter {
 
     void hill(double baseline, double amplitude, double phase, Color color) {
       final path = Path()..moveTo(0, size.height);
-      for (double x = 0; x <= size.width; x += 8) {
+      for (double x = 0; x < size.width + 8; x += 8) {
         final y = baseline +
             amplitude * math.sin(x / size.width * math.pi * 2.2 + phase) +
             amplitude * 0.4 * math.sin(x / size.width * math.pi * 5.1 + phase * 2);
         path.lineTo(x, y);
       }
       path
-        ..lineTo(size.width, size.height)
+        ..lineTo(size.width + 8, size.height)
         ..close();
       canvas.drawPath(path, Paint()..color = color);
     }

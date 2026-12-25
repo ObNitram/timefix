@@ -82,9 +82,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get discard => 'Abandonner';
 
   @override
-  String get keepEditing => 'Continuer';
-
-  @override
   String get deleteEventTitle => 'Supprimer cet événement ?';
 
   @override
@@ -210,7 +207,8 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get nothingPlanned => 'Rien de prévu';
+  String get nothingPlanned =>
+      'Rien de prévu. Touchez pour créer un événement.';
 
   @override
   String moreEvents(int count) {
@@ -368,9 +366,6 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get seriesInstanceNote =>
       'Seule cette occurrence de la série sera modifiée.';
-
-  @override
-  String get noEvents => 'Aucun événement';
 
   @override
   String get openMenu => 'Ouvrir le menu';
@@ -607,9 +602,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get daysBefore => 'Jours avant';
 
   @override
-  String get atTime => 'Heure';
-
-  @override
   String get fullScreenIosNote =>
       'Sur iPhone : notification urgente, sans plein écran.';
 
@@ -694,9 +686,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get permissionDenied => 'Non autorisé';
 
   @override
-  String get permissionUnsupported => 'Non disponible sur cet appareil';
-
-  @override
   String get grant => 'Autoriser';
 
   @override
@@ -760,11 +749,6 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get deviceRemindersScopeTitle =>
       'Appliquer les rappels de cet appareil à';
-
-  @override
-  String snoozedUntil(String time) {
-    return 'Répété à $time';
-  }
 
   @override
   String get alarmSnoozeShort => 'Répéter';
@@ -1465,4 +1449,65 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get fileWithSeveralEvents =>
       'Ce fichier contient plusieurs événements : seul le premier est ouvert.';
+
+  @override
+  String get viewDay => 'Jour';
+
+  @override
+  String get viewThreeDays => '3 jours';
+
+  @override
+  String get chooseDate => 'Choisir une date';
+
+  @override
+  String get undo => 'Annuler';
+
+  @override
+  String eventMoved(String when) {
+    return 'Déplacé : $when';
+  }
+
+  @override
+  String get notSynced => 'Pas encore synchronisé';
+
+  @override
+  String get declinedEvent => 'Refusé';
+
+  @override
+  String dayOfEvent(String title, int day, int total) {
+    return '$title (jour $day/$total)';
+  }
+
+  @override
+  String todayWithDate(String date) {
+    return '$date, aujourd\'hui';
+  }
+
+  @override
+  String eventCount(num count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count événements',
+      one: '1 événement',
+      zero: 'aucun événement',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String createEventOn(String date) {
+    return 'Créer un événement le $date';
+  }
+
+  @override
+  String createAllDayEventOn(String date) {
+    return 'Créer un événement sur toute la journée le $date';
+  }
+
+  @override
+  String get showMoreAllDay => 'Afficher tous les événements de la journée';
+
+  @override
+  String get showLessAllDay => 'Afficher moins d\'événements de la journée';
 }

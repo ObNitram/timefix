@@ -109,14 +109,11 @@ class EventService {
   ///
   /// For a Google instance, the rule of [edited] is null when it was not
   /// changed (instances do not carry it) and empty when the series no longer
-  /// repeats. [deviceScope] says whether a change of the reminders kept on
-  /// this device applies to this occurrence or to the series, when it is not
-  /// the same as [scope].
+  /// repeats.
   Future<SaveOutcome> update({
     required EventOccurrence original,
     required CalendarEvent edited,
     RecurrenceScope? scope,
-    RecurrenceScope? deviceScope,
   }) async {
     final master = original.event;
     final (oldCal, oldSource) = await _calendarAndSource(master.calendarId);
@@ -134,7 +131,7 @@ class EventService {
         await _local.update(original, edited, scope);
         await _clearDeviceReminders(master);
       case SourceType.google:
-        await _google.update(original, edited, scope, oldCal, oldSource, deviceScope: deviceScope);
+        await _google.update(original, edited, scope, oldCal, oldSource);
       case SourceType.caldav:
         final outcome = await _caldav.update(original, edited, scope, oldCal);
         await _clearDeviceReminders(master);

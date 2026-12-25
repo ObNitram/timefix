@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../core/date_utils.dart';
 import '../../domain/models.dart';
 
@@ -25,6 +27,20 @@ class PositionedOccurrence {
   double get width => columnSpan / columnCount;
 }
 
+/// Part of a time span that falls on [day], in minutes since midnight (0 to
+/// 1440). Null when it is outside of the day.
+///
+/// These are wall-clock minutes, like the hour labels: on DST change days the
+/// elapsed time since midnight is an hour off.
+({int start, int end})? minutesOnDay(DateTime day, DateTime start, DateTime end) {
+  final dayStart = dateOnly(day);
+  final dayEnd = addDays(dayStart, 1);
+  if (!DateRange(dayStart, dayEnd).overlaps(start, end)) return null;
+  final s = start.isBefore(dayStart) ? 0 : start.hour * 60 + start.minute;
+  final e = end.isBefore(dayEnd) ? end.hour * 60 + end.minute : 24 * 60;
+  return (start: s, end: math.max(s, e));
+}
+
 /// Lays out the timed events of [day] side by side when they overlap, like
 /// Google Calendar: events of a cluster of overlaps share the width, and an
 /// event extends to the right while the next columns are free.
@@ -33,26 +49,15 @@ List<PositionedOccurrence> layoutDay(
   List<EventOccurrence> occurrences, {
   int minDurationMinutes = 20,
 }) {
-  final dayStart = dateOnly(day);
-  final dayEnd = addDays(dayStart, 1);
-
   final items = <_Item>[];
   for (final o in occurrences) {
-    if (!o.start.isBefore(dayEnd)) continue;
-    if (!o.end.isAfter(dayStart) && !(o.start == o.end && !o.start.isBefore(dayStart))) {
-      continue;
-    }
-    final s = o.start.isBefore(dayStart) ? dayStart : o.start;
-    final e = o.end.isAfter(dayEnd) ? dayEnd : o.end;
-    // Wall-clock minutes, like the hour labels: on DST change days the
-    // elapsed time since midnight is an hour off.
-    final sm = s.hour * 60 + s.minute;
-    var em = e == dayEnd ? 1440 : e.hour * 60 + e.minute;
+    final minutes = minutesOnDay(day, o.start, o.end);
+    if (minutes == null) continue;
+    final (start: sm, end: em) = minutes;
     // Visual end, so that very short events still get a readable height.
     final visualEnd = (em - sm < minDurationMinutes)
         ? (sm + minDurationMinutes).clamp(0, 1440)
         : em;
-    if (em < sm) em = sm;
     items.add(_Item(o, sm, em, visualEnd));
   }
   items.sort((a, b) {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// A named color from the Google Calendar palette.
@@ -96,6 +98,20 @@ Color parseHexColor(String? hex, {Color fallback = googleBlue}) {
   return v == null ? fallback : Color(v);
 }
 
-/// Text color readable on top of [background].
-Color onColor(Color background) =>
-    background.computeLuminance() > 0.55 ? Colors.black87 : Colors.white;
+/// Text color readable on top of [background]: white, as on Google's palette,
+/// when its contrast is enough for small text (WCAG AA, 4.5:1). On lighter
+/// colors a dark gray, or black, always is.
+Color onColor(Color background) {
+  final opaque = background.withValues(alpha: 1);
+  for (final color in const [Colors.white, Color(0xFF1F1F1F)]) {
+    if (contrastRatio(color, opaque) >= 4.5) return color;
+  }
+  return Colors.black;
+}
+
+/// WCAG contrast between two opaque colors, from 1 (same) to 21 (black on
+/// white).
+double contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance(), lb = b.computeLuminance();
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+}

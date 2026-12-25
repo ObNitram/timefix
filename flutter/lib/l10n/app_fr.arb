@@ -24,7 +24,6 @@
   "ok": "OK",
   "discardChangesTitle": "Abandonner les modifications ?",
   "discard": "Abandonner",
-  "keepEditing": "Continuer",
   "deleteEventTitle": "Supprimer cet événement ?",
   "deleteRecurringTitle": "Supprimer l'événement périodique",
   "editRecurringTitle": "Modifier l'événement périodique",
@@ -109,7 +108,7 @@
       }
     }
   },
-  "nothingPlanned": "Rien de prévu",
+  "nothingPlanned": "Rien de prévu. Touchez pour créer un événement.",
   "moreEvents": "+{count}",
   "@moreEvents": {
     "placeholders": {
@@ -196,7 +195,6 @@
   "sourceTypeIcal": "Abonnement iCal",
   "noWritableCalendar": "Aucun calendrier modifiable. Connectez votre serveur TimeFix, un compte Google, ou créez un calendrier sur cet appareil.",
   "seriesInstanceNote": "Seule cette occurrence de la série sera modifiée.",
-  "noEvents": "Aucun événement",
   "openMenu": "Ouvrir le menu",
   "goToToday": "Aller à aujourd'hui",
   "newEvent": "Nouvel événement",
@@ -342,7 +340,6 @@
   "unitDays": "jours",
   "unitWeeks": "semaines",
   "daysBefore": "Jours avant",
-  "atTime": "Heure",
   "fullScreenIosNote": "Sur iPhone : notification urgente, sans plein écran.",
   "alarmIosNote": "Sur iPhone : alarme système à partir d'iOS 26, notification urgente avant.",
   "defaultReminders": "Rappels par défaut",
@@ -370,7 +367,6 @@
   "permissionAlarmKit": "Alarmes (iOS 26 et plus)",
   "permissionGranted": "Autorisé",
   "permissionDenied": "Non autorisé",
-  "permissionUnsupported": "Non disponible sur cet appareil",
   "grant": "Autoriser",
   "testSection": "Tester",
   "testPush": "Tester une notification",
@@ -398,14 +394,6 @@
   "notificationStartsNow": "Commence maintenant",
   "remindersDeviceOnly": "Rappels enregistrés sur cet appareil uniquement.",
   "deviceRemindersScopeTitle": "Appliquer les rappels de cet appareil à",
-  "snoozedUntil": "Répété à {time}",
-  "@snoozedUntil": {
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
   "alarmSnoozeShort": "Répéter",
   "notificationPermissionHint": "Autorisez les notifications pour recevoir vos rappels.",
   "fullScreenPermissionHint": "Les rappels plein écran et les alarmes ont besoin d'une autorisation pour s'afficher sur l'écran verrouillé.",
@@ -838,5 +826,67 @@
   "remindersExactBanner": "Vos rappels peuvent arriver en retard sans l'autorisation « Alarmes et rappels ».",
   "notNow": "Plus tard",
   "fileWithoutEvent": "Ce fichier ne contient aucun événement lisible.",
-  "fileWithSeveralEvents": "Ce fichier contient plusieurs événements : seul le premier est ouvert."
+  "fileWithSeveralEvents": "Ce fichier contient plusieurs événements : seul le premier est ouvert.",
+  "viewDay": "Jour",
+  "viewThreeDays": "3 jours",
+  "chooseDate": "Choisir une date",
+  "undo": "Annuler",
+  "eventMoved": "Déplacé : {when}",
+  "@eventMoved": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "notSynced": "Pas encore synchronisé",
+  "declinedEvent": "Refusé",
+  "dayOfEvent": "{title} (jour {day}/{total})",
+  "@dayOfEvent": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "day": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "todayWithDate": "{date}, aujourd'hui",
+  "@todayWithDate": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "eventCount": "{count, plural, =0{aucun événement} =1{1 événement} other{{count} événements}}",
+  "@eventCount": {
+    "placeholders": {
+      "count": {
+        "type": "num"
+      }
+    }
+  },
+  "createEventOn": "Créer un événement le {date}",
+  "@createEventOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "createAllDayEventOn": "Créer un événement sur toute la journée le {date}",
+  "@createAllDayEventOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "showMoreAllDay": "Afficher tous les événements de la journée",
+  "showLessAllDay": "Afficher moins d'événements de la journée"
 }

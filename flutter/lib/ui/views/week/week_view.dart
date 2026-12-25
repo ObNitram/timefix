@@ -1,27 +1,28 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
-import '../../../core/colors.dart';
 import '../../../core/date_utils.dart';
+import '../../../data/event_service.dart';
 import '../../../domain/models.dart';
+import '../../../state/clock.dart';
 import '../../../state/providers.dart';
 import '../../../state/settings.dart';
+import '../../event/scope_dialog.dart';
 import '../../format.dart';
-import '../../layout/day_layout.dart';
-import '../../layout/lane_layout.dart';
 import '../../navigation.dart';
-import '../../theme.dart';
 import '../../widgets/common.dart';
+import 'grid_block.dart';
+import 'grid_page.dart';
+import 'time_grid.dart';
 
-const double _gutterWidth = 52;
-const double _minHourHeight = 28;
-const double _maxHourHeight = 160;
-
-/// Week view: 7 day columns on an hourly grid. Swipe horizontally to change
-/// week, pinch to zoom.
+/// Hourly grid of a day, of 3 days or of a week. Swipe horizontally for the
+/// other days, pinch to zoom, tap a free slot to place a new event, long press
+/// an event to move it or to show its handles.
 class WeekView extends ConsumerStatefulWidget {
   const WeekView({super.key, this.dayCount = 7});
 
@@ -31,603 +32,461 @@ class WeekView extends ConsumerStatefulWidget {
   ConsumerState<WeekView> createState() => _WeekViewState();
 }
 
-class _WeekViewState extends ConsumerState<WeekView> {
+class _WeekViewState extends ConsumerState<WeekView>
+    with SingleTickerProviderStateMixin
+    implements GridHost {
   static const _basePage = 10000;
 
   late final PageController _pageController = PageController(initialPage: _basePage);
-  DateTime? _anchorWeek;
+
+  /// First day of [_basePage]: the start of the week, or for a shorter grid
+  /// the focused date.
+  late DateTime _anchor;
   int? _firstWeekday;
   double? _scrollOffset;
   late double _hourHeight = ref.read(settingsProvider).hourHeight;
 
-  DateTime _weekForPage(int page) => addDays(_anchorWeek!, 7 * (page - _basePage));
+  /// Pages on screen (two while swiping).
+  final Map<int, GridPageState> _pages = {};
+
+  DateTime _firstDayOf(int page) => addDays(_anchor, widget.dayCount * (page - _basePage));
+
+  int _pageOf(DateTime date) =>
+      _basePage + (daysBetween(_anchor, date) / widget.dayCount).floor();
+
+  int get _currentPage =>
+      _pageController.hasClients ? _pageController.page?.round() ?? _basePage : _basePage;
+
+  @override
+  void didUpdateWidget(WeekView old) {
+    super.didUpdateWidget(old);
+    if (old.dayCount != widget.dayCount) _firstWeekday = null;
+  }
 
   @override
   void dispose() {
+    _edgeTicker.dispose();
     _pageController.dispose();
     super.dispose();
   }
 
+  // ---------------------------------------------------------------------------
+  // Pages and dates
+  // ---------------------------------------------------------------------------
+
+  /// Date asked for by [_jumpTo] while the pages scroll to it: the pages
+  /// crossed on the way must not replace it.
+  DateTime? _pendingJump;
+
   void _onPageChanged(int page) {
-    final week = _weekForPage(page);
-    final today = dateOnly(DateTime.now());
-    final focus = !today.isBefore(week) && today.isBefore(addDays(week, 7)) ? today : week;
-    ref.read(focusedDateProvider.notifier).set(focus);
+    if (_drag == null) ref.read(gridBlockProvider.notifier).clear();
+    final pending = _pendingJump;
+    if (pending != null) {
+      if (_pageOf(pending) == page) _pendingJump = null;
+      return;
+    }
+    _focusPage(page);
+  }
+
+  void _focusPage(int page) {
+    final today = ref.read(todayProvider);
+    ref
+        .read(focusedDateProvider.notifier)
+        .set(_pageOf(today) == page ? today : _firstDayOf(page));
+  }
+
+  /// The user takes over a jump that is still scrolling.
+  bool _onPagerScrollStart(ScrollStartNotification n) {
+    if (n.depth == 0 && n.dragDetails != null && _pendingJump != null) {
+      _pendingJump = null;
+      _focusPage(_currentPage);
+    }
+    return false;
   }
 
   void _jumpTo(DateTime date) {
-    final target = startOfWeek(date, _firstWeekday!);
-    final page = _basePage + daysBetween(_anchorWeek!, target) ~/ 7;
-    final current = _pageController.page?.round() ?? _basePage;
-    if ((page - current).abs() <= 2) {
+    final page = _pageOf(date);
+    final current = _currentPage;
+    if (page == current) {
+      if (date == ref.read(todayProvider)) _pages[page]?.revealNow();
+    } else if ((page - current).abs() <= 2) {
+      _pendingJump = date;
       _pageController.animateToPage(page,
           duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
     } else {
+      _pendingJump = date;
       _pageController.jumpToPage(page);
     }
     ref.read(focusedDateProvider.notifier).set(date);
   }
+
+  /// The hour before now, or the start of the working day when today is not
+  /// on screen.
+  double get _defaultOffset {
+    final now = ref.read(clockProvider)();
+    final hour = _pageOf(now) == _currentPage ? (now.hour - 1).clamp(0, 18) : 7;
+    return offsetOfHour(hour, _hourHeight);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pages → view
+  // ---------------------------------------------------------------------------
+
+  @override
+  void attach(int page, GridPageState state) => _pages[page] = state;
+
+  @override
+  void detach(int page, GridPageState state) {
+    if (_pages[page] == state) _pages.remove(page);
+  }
+
+  @override
+  void onScrolled(double offset) => _scrollOffset = offset;
+
+  @override
+  void onZoom(double hourHeight, {bool end = false}) {
+    setState(() => _hourHeight = hourHeight);
+    if (end) ref.read(settingsProvider.notifier).setHourHeight(hourHeight);
+  }
+
+  @override
+  void onSlotTap(DateTime day, int minute) {
+    final block = ref.read(gridBlockProvider);
+    if (block?.phase == GridBlockPhase.saving) return;
+    if (block != null && !block.isNew) {
+      ref.read(gridBlockProvider.notifier).clear();
+    } else {
+      _placeNewEvent(day, minute, GridBlockPhase.adjusting);
+    }
+  }
+
+  /// A new event of the usual length in the half hour that was touched.
+  GridBlock _placeNewEvent(DateTime day, int minute, GridBlockPhase phase) {
+    final from = math.min(minute, 24 * 60 - 1) ~/ 30 * 30;
+    final length = ref.read(settingsProvider).defaultDurationMinutes;
+    final block = GridBlock(
+      start: DateTime(day.year, day.month, day.day, 0, from),
+      end: DateTime(day.year, day.month, day.day, 0, from + length),
+      phase: phase,
+    );
+    ref.read(gridBlockProvider.notifier).show(block);
+    return block;
+  }
+
+  @override
+  Future<void> onBlockTap() async {
+    final block = ref.read(gridBlockProvider);
+    if (block == null || block.phase != GridBlockPhase.adjusting) return;
+    final occurrence = block.occurrence;
+    if (occurrence == null) {
+      await openEventEditor(context, start: block.start, end: block.end);
+    } else {
+      await openEventDetails(context, occurrence);
+    }
+    if (mounted) ref.read(gridBlockProvider.notifier).clear();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Moving and resizing. The gestures belong to the view, not to the tiles: the
+  // block outlives the page it was taken from.
+  // ---------------------------------------------------------------------------
+
+  _Drag? _drag;
+
+  void _onLongPressStart(LongPressStartDetails details) {
+    final page = _pages[_currentPage];
+    if (page == null || page.pinching || !page.isOnGrid(details.globalPosition)) return;
+    if (ref.read(gridBlockProvider)?.phase == GridBlockPhase.saving) return;
+    switch (_targetAt(details.globalPosition)) {
+      case final GridHandle handle:
+        onHandleGrab(handle, details.globalPosition);
+      case final GridBlock block:
+        _startDrag(block, null, details.globalPosition);
+      case final EventOccurrence occurrence:
+        final calendar = ref.read(calendarsByIdProvider)[occurrence.event.calendarId];
+        if (calendar == null || calendar.readOnly) {
+          showSnack(context, context.l10n.readOnlyCalendar);
+          return;
+        }
+        _startDrag(
+            GridBlock(occurrence: occurrence, start: occurrence.start, end: occurrence.end),
+            null,
+            details.globalPosition);
+      default:
+        final spot = page.spotAt(details.globalPosition);
+        _startDrag(_placeNewEvent(spot.day, spot.minute, GridBlockPhase.dragging), null,
+            details.globalPosition);
+    }
+    HapticFeedback.mediumImpact();
+  }
+
+  /// What the tiles of the grid declared (with [MetaData]) under a finger.
+  Object? _targetAt(Offset position) {
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(result, position, View.of(context).viewId);
+    return result.path
+        .map((entry) => entry.target)
+        .whereType<RenderMetaData>()
+        .map((target) => target.metaData as Object?)
+        .firstWhere((data) => data != null, orElse: () => null);
+  }
+
+  @override
+  void onHandleGrab(GridHandle handle, Offset position) {
+    final block = ref.read(gridBlockProvider);
+    if (block != null && block.phase != GridBlockPhase.saving) _startDrag(block, handle, position);
+  }
+
+  void _startDrag(GridBlock block, GridHandle? handle, Offset position) {
+    final spot = _pages[_currentPage]?.spotAt(position);
+    if (spot == null) return;
+    _drag = _Drag(
+        origin: block, handle: handle, day: spot.day, minute: spot.minute, finger: position);
+    ref.read(gridBlockProvider.notifier).show(block.copyWith(phase: GridBlockPhase.dragging));
+  }
+
+  @override
+  void onDragMove(Offset position) {
+    final drag = _drag;
+    if (drag == null) return;
+    drag.finger = position;
+    _followFinger();
+    final page = _pages[_currentPage];
+    if (page != null &&
+        (page.verticalEdge(position) != 0 || _sideEdge(page) != 0) &&
+        !_edgeTicker.isActive) {
+      _lastTick = Duration.zero;
+      _sideTime = Duration.zero;
+      _edgeTicker.start();
+    }
+  }
+
+  void _followFinger() {
+    final drag = _drag;
+    final page = _pages[_currentPage];
+    final block = ref.read(gridBlockProvider);
+    if (drag == null || page == null || block == null) return;
+    final spot = page.spotAt(drag.finger);
+    final minutes = spot.minute - drag.minute;
+    final origin = drag.origin;
+    final span = switch (drag.handle) {
+      null => moveSpan(origin.start, origin.end,
+          days: daysBetween(drag.day, spot.day), minutes: minutes),
+      final handle => handle.resize(origin, minutes),
+    };
+    if (span.start == block.start && span.end == block.end) return;
+    HapticFeedback.selectionClick();
+    ref.read(gridBlockProvider.notifier).show(block.copyWith(start: span.start, end: span.end));
+  }
+
+  @override
+  void onDragEnd() {
+    final drag = _drag;
+    _drag = null;
+    _edgeTicker.stop();
+    final block = ref.read(gridBlockProvider);
+    if (drag == null || block == null) return;
+    final changed = block.start != drag.origin.start || block.end != drag.origin.end;
+    if (changed && !block.isNew) {
+      _save(block.copyWith(phase: GridBlockPhase.saving));
+    } else {
+      ref
+          .read(gridBlockProvider.notifier)
+          .show(block.copyWith(phase: GridBlockPhase.adjusting));
+    }
+  }
+
+  @override
+  void onDragCancel() {
+    final drag = _drag;
+    if (drag == null) return;
+    _drag = null;
+    _edgeTicker.stop();
+    ref.read(gridBlockProvider.notifier).clear();
+  }
+
+  // Near an edge the grid scrolls, or turns the page, under the finger.
+
+  late final Ticker _edgeTicker = createTicker(_onEdgeTick);
+  Duration _lastTick = Duration.zero;
+  Duration _sideTime = Duration.zero;
+
+  int _sideEdge(GridPageState page) =>
+      _drag?.handle == null && _drag != null ? page.horizontalEdge(_drag!.finger) : 0;
+
+  void _onEdgeTick(Duration elapsed) {
+    final step = elapsed - _lastTick;
+    _lastTick = elapsed;
+    final drag = _drag;
+    final page = _pages[_currentPage];
+    if (drag == null || page == null) return;
+    final vertical = page.verticalEdge(drag.finger);
+    final side = _sideEdge(page);
+    if (vertical == 0 && side == 0) {
+      _edgeTicker.stop();
+      return;
+    }
+    page.scrollBy(vertical * step.inMicroseconds / Duration.microsecondsPerSecond * 480);
+    _sideTime = side == 0 ? Duration.zero : _sideTime + step;
+    if (_sideTime > const Duration(milliseconds: 700)) {
+      _sideTime = Duration.zero;
+      _pageController.animateToPage(_currentPage + side,
+          duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+    }
+    _followFinger();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Saving
+  // ---------------------------------------------------------------------------
+
+  Future<void> _save(GridBlock block) async {
+    final blocks = ref.read(gridBlockProvider.notifier);
+    final service = ref.read(eventServiceProvider);
+    final revision = ref.read(dataRevisionProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    // The user may leave the view before the server answers.
+    final screen = Navigator.of(context).context;
+    final l10n = context.l10n;
+    final occurrence = block.occurrence!;
+    final event = occurrence.event;
+    final moved = EventOccurrence(
+        event: event, start: block.start, end: block.end, color: occurrence.color);
+    final message = l10n.eventMoved(
+        '${formatShortDate(context, block.start)}, ${formatOccurrenceTime(context, moved)}');
+    blocks.show(block);
+
+    var scope = RecurrenceScope.all;
+    if (event.isRecurring) {
+      final chosen = await askRecurrenceScope(context,
+          title: l10n.editRecurringTitle, confirmLabel: l10n.ok);
+      if (chosen == null) {
+        blocks.clear();
+        return;
+      }
+      scope = chosen;
+    }
+    if (!screen.mounted) return;
+    final saved = await runGuarded(screen, () async {
+      try {
+        await service.update(
+          original: occurrence,
+          edited: event.copyWith(start: block.start, end: block.end),
+          scope: scope,
+        );
+      } finally {
+        // Even when refused: the event may have been downloaded again.
+        revision.bump();
+      }
+    });
+    // The event is drawn at its new place before the block disappears.
+    final range = _pages[_currentPage]?.range;
+    if (mounted && range != null) await _settled(container.read(occurrencesProvider(range).future));
+    blocks.clear();
+    if (!saved || !screen.mounted) return;
+    ScaffoldMessenger.of(screen)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        // Undoing an edit of a series would leave a second exception, or a
+        // second series: only offered when it really restores what was there.
+        action: event.isRecurring
+            ? null
+            : SnackBarAction(
+                label: l10n.undo,
+                onPressed: () => _undo(screen, container, occurrence),
+              ),
+      ));
+  }
+
+  static Future<void> _undo(
+          BuildContext screen, ProviderContainer container, EventOccurrence before) =>
+      runGuarded(screen, () async {
+        // Read again: saving changed its version on the server.
+        final stored = await container.read(repositoryProvider).getEvent(before.event.id);
+        if (stored == null) return;
+        try {
+          await container.read(eventServiceProvider).update(
+                original: EventOccurrence(
+                    event: stored, start: stored.start, end: stored.end, color: before.color),
+                edited: stored.copyWith(start: before.start, end: before.end),
+              );
+        } finally {
+          container.read(dataRevisionProvider.notifier).bump();
+        }
+      });
+
+  static Future<void> _settled(Future<void> future) => future.then((_) {}, onError: (_) {});
 
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     final firstWeekday = resolveFirstWeekday(context, settings);
     if (_firstWeekday != firstWeekday) {
-      final focused = ref.read(focusedDateProvider);
+      final anchored = _firstWeekday != null && widget.dayCount != 7;
       _firstWeekday = firstWeekday;
-      final current = _pageController.hasClients ? _pageController.page?.round() : null;
-      _anchorWeek = startOfWeek(focused, firstWeekday);
-      if (current != null && current != _basePage) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _pageController.jumpToPage(_basePage));
+      if (!anchored) {
+        final focused = ref.read(focusedDateProvider);
+        final current = _currentPage;
+        _anchor = widget.dayCount == 7 ? startOfWeek(focused, firstWeekday) : focused;
+        if (current != _basePage) {
+          WidgetsBinding.instance
+              .addPostFrameCallback((_) => _pageController.jumpToPage(_basePage));
+        }
       }
     }
     ref.listen(jumpProvider, (_, next) {
       if (next != null) _jumpTo(next.date);
     });
 
-    return PageView.builder(
-      controller: _pageController,
-      onPageChanged: _onPageChanged,
-      itemBuilder: (context, page) => _WeekPage(
-        weekStart: _weekForPage(page),
-        dayCount: widget.dayCount,
-        hourHeight: _hourHeight,
-        initialScrollOffset: _scrollOffset ?? _defaultOffset(),
-        onScrollOffsetChanged: (o) => _scrollOffset = o,
-        onHourHeightChanged: (h, {bool end = false}) {
-          setState(() => _hourHeight = h);
-          if (end) ref.read(settingsProvider.notifier).setHourHeight(h);
-        },
+    return MediaQuery.withClampedTextScaling(
+      // Beyond that, the columns are too narrow for the text to be of any use.
+      maxScaleFactor: switch (widget.dayCount) { 1 => 2, 3 => 1.6, _ => 1.3 },
+      child: GestureDetector(
+        excludeFromSemantics: true,
+        onLongPressStart: _onLongPressStart,
+        onLongPressMoveUpdate: (details) => onDragMove(details.globalPosition),
+        onLongPressEnd: (_) => onDragEnd(),
+        onLongPressCancel: onDragCancel,
+        child: NotificationListener<ScrollStartNotification>(
+          onNotification: _onPagerScrollStart,
+          child: PageView.builder(
+            controller: _pageController,
+            onPageChanged: _onPageChanged,
+            itemBuilder: (context, page) => GridPage(
+              key: ValueKey(page),
+              host: this,
+              index: page,
+              firstDay: _firstDayOf(page),
+              dayCount: widget.dayCount,
+              hourHeight: _hourHeight,
+              initialScrollOffset: _scrollOffset ?? _defaultOffset,
+            ),
+          ),
+        ),
       ),
     );
   }
-
-  double _defaultOffset() {
-    final now = DateTime.now();
-    final hour = (now.hour - 1).clamp(0, 18);
-    return hour * _hourHeight;
-  }
 }
 
-class _WeekPage extends ConsumerStatefulWidget {
-  const _WeekPage({
-    required this.weekStart,
-    required this.dayCount,
-    required this.hourHeight,
-    required this.initialScrollOffset,
-    required this.onScrollOffsetChanged,
-    required this.onHourHeightChanged,
+/// A finger moving the [GridBlock], or one of its handles.
+class _Drag {
+  _Drag({
+    required this.origin,
+    required this.handle,
+    required this.day,
+    required this.minute,
+    required this.finger,
   });
 
-  final DateTime weekStart;
-  final int dayCount;
-  final double hourHeight;
-  final double initialScrollOffset;
-  final ValueChanged<double> onScrollOffsetChanged;
-  final void Function(double height, {bool end}) onHourHeightChanged;
-
-  @override
-  ConsumerState<_WeekPage> createState() => _WeekPageState();
-}
-
-class _WeekPageState extends ConsumerState<_WeekPage> {
-  late final ScrollController _scroll =
-      ScrollController(initialScrollOffset: widget.initialScrollOffset)
-        ..addListener(() => widget.onScrollOffsetChanged(_scroll.offset));
-
-  // Pinch-to-zoom state (handled with raw pointers so that one-finger
-  // scrolling keeps working normally).
-  final Map<int, Offset> _pointers = {};
-  double? _pinchStartDistance;
-  double? _pinchStartHourHeight;
-  double? _pinchFocalContentHours;
-  double? _pinchFocalViewportY;
-  bool _allDayExpanded = false;
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  bool get _pinching => _pointers.length >= 2;
-
-  void _onPointerDown(PointerDownEvent e) {
-    _pointers[e.pointer] = e.localPosition;
-    if (_pointers.length == 2) {
-      final pts = _pointers.values.toList();
-      _pinchStartDistance = (pts[0] - pts[1]).distance;
-      _pinchStartHourHeight = widget.hourHeight;
-      final focalY = (pts[0].dy + pts[1].dy) / 2;
-      _pinchFocalViewportY = focalY;
-      _pinchFocalContentHours = (_scroll.offset + focalY) / widget.hourHeight;
-      setState(() {});
-    }
-  }
-
-  void _onPointerMove(PointerMoveEvent e) {
-    if (!_pointers.containsKey(e.pointer)) return;
-    _pointers[e.pointer] = e.localPosition;
-    if (!_pinching || _pinchStartDistance == null || _pinchStartDistance! < 10) return;
-    final pts = _pointers.values.toList();
-    final distance = (pts[0] - pts[1]).distance;
-    final h = (_pinchStartHourHeight! * distance / _pinchStartDistance!)
-        .clamp(_minHourHeight, _maxHourHeight);
-    widget.onHourHeightChanged(h);
-    final offset = _pinchFocalContentHours! * h - _pinchFocalViewportY!;
-    if (_scroll.hasClients) {
-      // Extent once the grid has its new height; negative when the whole
-      // day fits in the viewport (tall screens zoomed out).
-      final maxExtent = math.max(0.0, _scroll.position.maxScrollExtent + 24 * (h - widget.hourHeight));
-      _scroll.jumpTo(offset.clamp(0.0, maxExtent));
-    }
-  }
-
-  void _onPointerUp(PointerEvent e) {
-    final wasPinching = _pinching;
-    _pointers.remove(e.pointer);
-    if (wasPinching && !_pinching) {
-      _pinchStartDistance = null;
-      widget.onHourHeightChanged(widget.hourHeight, end: true);
-      setState(() {});
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final range = DateRange(widget.weekStart, addDays(widget.weekStart, widget.dayCount));
-    final occurrences = ref.watch(occurrencesProvider(range)).value ?? const [];
-    final allDay = <EventOccurrence>[];
-    final timed = <EventOccurrence>[];
-    for (final o in occurrences) {
-      if (o.allDay || o.end.difference(o.start) >= const Duration(hours: 24)) {
-        allDay.add(o);
-      } else {
-        timed.add(o);
-      }
-    }
-    final days = [for (var i = 0; i < widget.dayCount; i++) addDays(widget.weekStart, i)];
-
-    return Column(
-      children: [
-        _DayHeaders(days: days),
-        if (allDay.isNotEmpty)
-          _AllDayArea(
-            weekStart: widget.weekStart,
-            dayCount: widget.dayCount,
-            occurrences: allDay,
-            expanded: _allDayExpanded,
-            onToggle: () => setState(() => _allDayExpanded = !_allDayExpanded),
-          ),
-        const Divider(),
-        Expanded(
-          child: Listener(
-            onPointerDown: _onPointerDown,
-            onPointerMove: _onPointerMove,
-            onPointerUp: _onPointerUp,
-            onPointerCancel: _onPointerUp,
-            child: SingleChildScrollView(
-              controller: _scroll,
-              physics: _pinching ? const NeverScrollableScrollPhysics() : null,
-              child: _TimeGrid(days: days, timed: timed, hourHeight: widget.hourHeight),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DayHeaders extends StatelessWidget {
-  const _DayHeaders({required this.days});
-  final List<DateTime> days;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final today = dateOnly(DateTime.now());
-    return Padding(
-      padding: const EdgeInsets.only(top: 4, bottom: 6),
-      child: Row(
-        children: [
-          const SizedBox(width: _gutterWidth),
-          for (final d in days)
-            Expanded(
-              child: Column(
-                children: [
-                  Text(
-                    DateFormat.E(context.localeName).format(d).replaceAll('.', '').toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: d == today ? scheme.primary : scheme.mutedText,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  DayNumber(day: d.day, isToday: d == today, size: 30, fontSize: 16),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AllDayArea extends StatelessWidget {
-  const _AllDayArea({
-    required this.weekStart,
-    required this.dayCount,
-    required this.occurrences,
-    required this.expanded,
-    required this.onToggle,
-  });
-
-  final DateTime weekStart;
-  final int dayCount;
-  final List<EventOccurrence> occurrences;
-  final bool expanded;
-  final VoidCallback onToggle;
-
-  static const _laneHeight = 20.0;
-  static const _laneGap = 2.0;
-  static const _collapsedLanes = 3;
-
-  @override
-  Widget build(BuildContext context) {
-    final layout = layoutLanes(weekStart, dayCount, occurrences);
-    final collapsible = layout.laneCount > _collapsedLanes;
-    final maxLanes = expanded || !collapsible ? layout.laneCount : _collapsedLanes;
-    final clip = layout.clip(maxLanes);
-    final shownLanes = maxLanes.clamp(1, 1000);
-    final height = shownLanes * (_laneHeight + _laneGap) + 4;
-    final scheme = Theme.of(context).colorScheme;
-
-    return SizedBox(
-      height: height,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: _gutterWidth,
-            child: collapsible
-                ? IconButton(
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 20,
-                    onPressed: onToggle,
-                    icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-                  )
-                : null,
-          ),
-          Expanded(
-            child: LayoutBuilder(builder: (context, constraints) {
-              final colW = constraints.maxWidth / dayCount;
-              return Stack(
-                children: [
-                  for (final item in clip.visible)
-                    Positioned(
-                      top: item.lane * (_laneHeight + _laneGap),
-                      left: item.firstDay * colW + 1,
-                      width: item.span * colW - 2,
-                      height: _laneHeight,
-                      child: _AllDayChip(item: item),
-                    ),
-                  for (var d = 0; d < dayCount; d++)
-                    if (clip.hiddenPerDay[d] > 0)
-                      Positioned(
-                        top: (maxLanes - 1) * (_laneHeight + _laneGap),
-                        left: d * colW + 1,
-                        width: colW - 2,
-                        height: _laneHeight,
-                        child: InkWell(
-                          onTap: onToggle,
-                          child: Center(
-                            child: Text(
-                              context.l10n.moreEvents(clip.hiddenPerDay[d]),
-                              style: TextStyle(fontSize: 11, color: scheme.mutedText),
-                            ),
-                          ),
-                        ),
-                      ),
-                ],
-              );
-            }),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AllDayChip extends StatelessWidget {
-  const _AllDayChip({required this.item});
-  final LaneItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    final o = item.occurrence;
-    return Material(
-      color: o.color,
-      borderRadius: BorderRadius.horizontal(
-        left: Radius.circular(item.continuesBefore ? 0 : 4),
-        right: Radius.circular(item.continuesAfter ? 0 : 4),
-      ),
-      child: InkWell(
-        onTap: () => openEventDetails(context, o),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              eventTitle(context, o.event),
-              maxLines: 1,
-              overflow: TextOverflow.clip,
-              softWrap: false,
-              style: TextStyle(fontSize: 12, color: onColor(o.color), fontWeight: FontWeight.w500),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TimeGrid extends StatelessWidget {
-  const _TimeGrid({required this.days, required this.timed, required this.hourHeight});
-
-  final List<DateTime> days;
-  final List<EventOccurrence> timed;
-  final double hourHeight;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final totalHeight = hourHeight * 24;
-    return SizedBox(
-      height: totalHeight + 12,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: _gutterWidth,
-            height: totalHeight,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                for (var h = 1; h < 24; h++)
-                  Positioned(
-                    top: h * hourHeight - 7,
-                    right: 8,
-                    child: Text(
-                      formatHourLabel(context, h),
-                      style: TextStyle(fontSize: 11, color: scheme.mutedText),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: SizedBox(
-              height: totalHeight,
-              child: LayoutBuilder(builder: (context, constraints) {
-                final colW = constraints.maxWidth / days.length;
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned.fill(
-                      child: CustomPaint(
-                        painter: _GridPainter(
-                          hourHeight: hourHeight,
-                          columns: days.length,
-                          color: scheme.gridLine,
-                        ),
-                      ),
-                    ),
-                    for (var i = 0; i < days.length; i++)
-                      Positioned(
-                        left: i * colW,
-                        width: colW,
-                        top: 0,
-                        bottom: 0,
-                        child: _DayColumn(
-                          day: days[i],
-                          occurrences: timed,
-                          hourHeight: hourHeight,
-                        ),
-                      ),
-                    for (var i = 0; i < days.length; i++)
-                      if (isSameDay(days[i], DateTime.now()))
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: Ticker(
-                              builder: (context) => _NowIndicator(
-                                dayIndex: i,
-                                columnWidth: colW,
-                                hourHeight: hourHeight,
-                              ),
-                            ),
-                          ),
-                        ),
-                  ],
-                );
-              }),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DayColumn extends ConsumerWidget {
-  const _DayColumn({required this.day, required this.occurrences, required this.hourHeight});
-
+  /// The block when it was taken, and where the finger was then.
+  final GridBlock origin;
   final DateTime day;
-  final List<EventOccurrence> occurrences;
-  final double hourHeight;
+  final int minute;
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final positioned = layoutDay(day, occurrences);
-    return LayoutBuilder(builder: (context, constraints) {
-      final width = constraints.maxWidth;
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapUp: (details) {
-          final hour = (details.localPosition.dy / hourHeight).floor().clamp(0, 23);
-          openEventEditor(context, start: DateTime(day.year, day.month, day.day, hour));
-        },
-        child: Stack(
-          children: [
-            for (final p in positioned)
-              Positioned(
-                top: p.startMinutes / 60 * hourHeight + 1,
-                height: ((p.endMinutes - p.startMinutes) / 60 * hourHeight - 2).clamp(12, 24 * hourHeight),
-                left: p.left * width + 1,
-                width: p.width * width - 2,
-                child: _GridEventTile(positioned: p, day: day),
-              ),
-          ],
-        ),
-      );
-    });
-  }
-}
+  /// Null when the whole block moves.
+  final GridHandle? handle;
 
-class _GridEventTile extends StatelessWidget {
-  const _GridEventTile({required this.positioned, required this.day});
-  final PositionedOccurrence positioned;
-  final DateTime day;
-
-  @override
-  Widget build(BuildContext context) {
-    final o = positioned.occurrence;
-    final fg = onColor(o.color);
-    final surface = Theme.of(context).colorScheme.surface;
-    return Material(
-      color: o.color,
-      // A thin border separates overlapping events.
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(4),
-        side: positioned.column > 0 ? BorderSide(color: surface, width: 1) : BorderSide.none,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => openEventDetails(context, o),
-        child: LayoutBuilder(builder: (context, c) {
-          final showTime = c.maxHeight >= 30;
-          // Narrow tiles: one clipped line instead of words broken mid-way.
-          final narrow = c.maxWidth < 64;
-          final titleLines = narrow ? 1 : (c.maxHeight >= 44 ? 3 : 1);
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(4, 2, 2, 0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Flexible(
-                  child: Text(
-                    eventTitle(context, o.event),
-                    maxLines: titleLines,
-                    softWrap: titleLines > 1,
-                    overflow: TextOverflow.clip,
-                    style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.w600, height: 1.2),
-                  ),
-                ),
-                if (showTime)
-                  Text(
-                    formatTime(context, o.start),
-                    maxLines: 1,
-                    overflow: TextOverflow.clip,
-                    style: TextStyle(color: fg.withValues(alpha: 0.9), fontSize: 10, height: 1.2),
-                  ),
-              ],
-            ),
-          );
-        }),
-      ),
-    );
-  }
-}
-
-class _NowIndicator extends StatelessWidget {
-  const _NowIndicator({required this.dayIndex, required this.columnWidth, required this.hourHeight});
-
-  final int dayIndex;
-  final double columnWidth;
-  final double hourHeight;
-
-  @override
-  Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final top = (now.hour * 60 + now.minute) / 60 * hourHeight;
-    final color = Theme.of(context).colorScheme.nowIndicator;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned(
-          top: top - 1,
-          left: dayIndex * columnWidth,
-          width: columnWidth,
-          height: 2,
-          child: ColoredBox(color: color),
-        ),
-        Positioned(
-          top: top - 6,
-          left: dayIndex * columnWidth - 6,
-          width: 12,
-          height: 12,
-          child: DecoratedBox(decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        ),
-      ],
-    );
-  }
-}
-
-class _GridPainter extends CustomPainter {
-  _GridPainter({required this.hourHeight, required this.columns, required this.color});
-
-  final double hourHeight;
-  final int columns;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    for (var h = 1; h < 24; h++) {
-      final y = h * hourHeight;
-      // Small tick into the gutter, like Google Calendar.
-      canvas.drawLine(Offset(-8, y), Offset(size.width, y), paint);
-    }
-    final colW = size.width / columns;
-    for (var i = 0; i < columns; i++) {
-      final x = i * colW;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_GridPainter old) =>
-      old.hourHeight != hourHeight || old.columns != columns || old.color != color;
+  /// Position of the finger on the screen: the grid scrolls under it.
+  Offset finger;
 }

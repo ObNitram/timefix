@@ -1,13 +1,20 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/colors.dart';
 import '../../domain/models.dart';
 import '../errors.dart';
 import '../format.dart';
+import '../theme.dart';
+import 'event_look.dart';
 
-/// Day number, circled in blue when it is today.
+/// "Mar", "Tue": without the period of the French abbreviations.
+String shortWeekday(BuildContext context, DateTime day) =>
+    capitalize(DateFormat.E(context.localeName).format(day).replaceAll('.', ''));
+
+/// Day number, in a filled circle when it is today. Grows with the system's
+/// font size; the digits always fit.
 class DayNumber extends StatelessWidget {
   const DayNumber({
     super.key,
@@ -27,70 +34,91 @@ class DayNumber extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final extent = MediaQuery.textScalerOf(context).scale(size);
     return Container(
-      width: size,
-      height: size,
+      width: extent,
+      height: extent,
       alignment: Alignment.center,
       decoration: isToday
           ? BoxDecoration(color: scheme.primary, shape: BoxShape.circle)
           : null,
-      child: Text(
-        '$day',
-        style: TextStyle(
-          fontSize: fontSize,
-          fontWeight: isToday ? FontWeight.w600 : FontWeight.w400,
-          color: isToday
-              ? scheme.onPrimary
-              : (muted ? scheme.onSurfaceVariant.withValues(alpha: 0.6) : scheme.onSurface),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          '$day',
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: isToday ? FontWeight.w600 : FontWeight.w400,
+            color: isToday
+                ? scheme.onPrimary
+                : (muted ? scheme.fadedText : scheme.onSurface),
+          ),
         ),
       ),
     );
   }
 }
 
-/// Rounded colored card used by the schedule view and day sheets.
-class EventCard extends StatelessWidget {
+/// Rounded colored card used by the schedule view and the search results.
+class EventCard extends ConsumerWidget {
   const EventCard({super.key, required this.occurrence, this.day, this.onTap});
 
   final EventOccurrence occurrence;
+
+  /// The day the card is listed under, for events of several days.
   final DateTime? day;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final color = occurrence.color;
-    final fg = onColor(color);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = EventLook.watch(context, ref, occurrence);
     final timeLabel = occurrence.allDay ? null : formatOccurrenceTime(context, occurrence, day: day);
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: Material(
-        color: color,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 36),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            width: double.infinity,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  eventTitle(context, occurrence.event),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w500),
-                ),
-                if (timeLabel != null)
-                  Text(
-                    timeLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: fg.withValues(alpha: 0.9), fontSize: 12),
+      child: Semantics(
+        container: true,
+        button: onTap != null,
+        label: eventSemanticLabel(context, ref, occurrence, day: day),
+        onTap: onTap,
+        excludeSemantics: true,
+        child: Material(
+          color: look.background,
+          shape: look.shape(BorderRadius.circular(12)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 40),
+              alignment: Alignment.centerLeft,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          eventTitleOn(context, occurrence, day),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: look.text(14, weight: FontWeight.w500),
+                        ),
+                        if (timeLabel != null)
+                          Text(
+                            timeLabel,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: look.text(12),
+                          ),
+                      ],
+                    ),
                   ),
-              ],
+                  if (look.pending) NotSyncedMark(color: look.foreground, size: 16),
+                ],
+              ),
             ),
           ),
         ),
@@ -150,7 +178,8 @@ Future<({Color? color})?> showColorPickerSheet(
   );
 }
 
-/// Small horizontal swatch row (used in forms).
+/// Small horizontal swatch row (used in forms). The swatches are smaller than
+/// their touch area.
 class ColorSwatchRow extends StatelessWidget {
   const ColorSwatchRow({super.key, required this.selected, required this.onSelected});
 
@@ -160,8 +189,6 @@ class ColorSwatchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Wrap(
-      spacing: 10,
-      runSpacing: 10,
       children: [
         for (final color in [
           if (paletteColorOf(selected) == null) selected,
@@ -171,13 +198,21 @@ class ColorSwatchRow extends StatelessWidget {
             label: colorLabel(context, color),
             selected: color == selected,
             button: true,
-            child: GestureDetector(
+            child: InkResponse(
               onTap: () => onSelected(color),
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-                child: color == selected ? Icon(Icons.check, color: onColor(color), size: 20) : null,
+              radius: 24,
+              child: SizedBox.square(
+                dimension: kMinInteractiveDimension,
+                child: Center(
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                    child: color == selected
+                        ? Icon(Icons.check, color: onColor(color), size: 20)
+                        : null,
+                  ),
+                ),
               ),
             ),
           ),
@@ -224,33 +259,4 @@ Future<bool> runGuarded(BuildContext context, Future<void> Function() action) as
     if (context.mounted) showSnack(context, describeError(context, e));
     return false;
   }
-}
-
-/// Utility to keep a widget in sync with a periodic timer.
-class Ticker extends StatefulWidget {
-  const Ticker({super.key, required this.builder, this.period = const Duration(minutes: 1)});
-  final WidgetBuilder builder;
-  final Duration period;
-
-  @override
-  State<Ticker> createState() => _TickerState();
-}
-
-class _TickerState extends State<Ticker> {
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(widget.period, (_) => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(context);
 }

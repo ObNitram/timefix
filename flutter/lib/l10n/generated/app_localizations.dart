@@ -242,12 +242,6 @@ abstract class AppLocalizations {
   /// **'Abandonner'**
   String get discard;
 
-  /// No description provided for @keepEditing.
-  ///
-  /// In fr, this message translates to:
-  /// **'Continuer'**
-  String get keepEditing;
-
   /// No description provided for @deleteEventTitle.
   ///
   /// In fr, this message translates to:
@@ -383,7 +377,7 @@ abstract class AppLocalizations {
   /// No description provided for @nothingPlanned.
   ///
   /// In fr, this message translates to:
-  /// **'Rien de prévu'**
+  /// **'Rien de prévu. Touchez pour créer un événement.'**
   String get nothingPlanned;
 
   /// No description provided for @moreEvents.
@@ -643,12 +637,6 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Seule cette occurrence de la série sera modifiée.'**
   String get seriesInstanceNote;
-
-  /// No description provided for @noEvents.
-  ///
-  /// In fr, this message translates to:
-  /// **'Aucun événement'**
-  String get noEvents;
 
   /// No description provided for @openMenu.
   ///
@@ -980,12 +968,6 @@ abstract class AppLocalizations {
   /// **'Jours avant'**
   String get daysBefore;
 
-  /// No description provided for @atTime.
-  ///
-  /// In fr, this message translates to:
-  /// **'Heure'**
-  String get atTime;
-
   /// No description provided for @fullScreenIosNote.
   ///
   /// In fr, this message translates to:
@@ -1148,12 +1130,6 @@ abstract class AppLocalizations {
   /// **'Non autorisé'**
   String get permissionDenied;
 
-  /// No description provided for @permissionUnsupported.
-  ///
-  /// In fr, this message translates to:
-  /// **'Non disponible sur cet appareil'**
-  String get permissionUnsupported;
-
   /// No description provided for @grant.
   ///
   /// In fr, this message translates to:
@@ -1273,12 +1249,6 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Appliquer les rappels de cet appareil à'**
   String get deviceRemindersScopeTitle;
-
-  /// No description provided for @snoozedUntil.
-  ///
-  /// In fr, this message translates to:
-  /// **'Répété à {time}'**
-  String snoozedUntil(String time);
 
   /// No description provided for @alarmSnoozeShort.
   ///
@@ -2219,6 +2189,90 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Ce fichier contient plusieurs événements : seul le premier est ouvert.'**
   String get fileWithSeveralEvents;
+
+  /// No description provided for @viewDay.
+  ///
+  /// In fr, this message translates to:
+  /// **'Jour'**
+  String get viewDay;
+
+  /// No description provided for @viewThreeDays.
+  ///
+  /// In fr, this message translates to:
+  /// **'3 jours'**
+  String get viewThreeDays;
+
+  /// No description provided for @chooseDate.
+  ///
+  /// In fr, this message translates to:
+  /// **'Choisir une date'**
+  String get chooseDate;
+
+  /// No description provided for @undo.
+  ///
+  /// In fr, this message translates to:
+  /// **'Annuler'**
+  String get undo;
+
+  /// No description provided for @eventMoved.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déplacé : {when}'**
+  String eventMoved(String when);
+
+  /// No description provided for @notSynced.
+  ///
+  /// In fr, this message translates to:
+  /// **'Pas encore synchronisé'**
+  String get notSynced;
+
+  /// No description provided for @declinedEvent.
+  ///
+  /// In fr, this message translates to:
+  /// **'Refusé'**
+  String get declinedEvent;
+
+  /// No description provided for @dayOfEvent.
+  ///
+  /// In fr, this message translates to:
+  /// **'{title} (jour {day}/{total})'**
+  String dayOfEvent(String title, int day, int total);
+
+  /// No description provided for @todayWithDate.
+  ///
+  /// In fr, this message translates to:
+  /// **'{date}, aujourd\'hui'**
+  String todayWithDate(String date);
+
+  /// No description provided for @eventCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =0{aucun événement} =1{1 événement} other{{count} événements}}'**
+  String eventCount(num count);
+
+  /// No description provided for @createEventOn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Créer un événement le {date}'**
+  String createEventOn(String date);
+
+  /// No description provided for @createAllDayEventOn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Créer un événement sur toute la journée le {date}'**
+  String createAllDayEventOn(String date);
+
+  /// No description provided for @showMoreAllDay.
+  ///
+  /// In fr, this message translates to:
+  /// **'Afficher tous les événements de la journée'**
+  String get showMoreAllDay;
+
+  /// No description provided for @showLessAllDay.
+  ///
+  /// In fr, this message translates to:
+  /// **'Afficher moins d\'événements de la journée'**
+  String get showLessAllDay;
 }
 
 class _AppLocalizationsDelegate

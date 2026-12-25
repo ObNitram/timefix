@@ -5,8 +5,6 @@ import 'package:timefix/ui/views/month/month_view.dart';
 import 'package:timefix/ui/views/week/week_view.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
-import 'package:timefix/core/date_utils.dart';
 import 'package:timefix/state/providers.dart';
 import 'package:timefix/ui/home/home_screen.dart';
 import 'package:timefix/domain/models.dart';
@@ -14,11 +12,9 @@ import 'package:timefix/ui/home/mini_month.dart';
 
 import '../helpers.dart';
 
-String formatMonthTitleFr(DateTime d) {
-  final pattern = d.year == DateTime.now().year ? DateFormat.MMMM('fr') : DateFormat.yMMMM('fr');
-  final s = pattern.format(d);
-  return s[0].toUpperCase() + s.substring(1);
-}
+/// The whole file runs on that Tuesday, at 10:00.
+final today = DateTime(2026, 11, 10);
+final now = DateTime(2026, 11, 10, 10);
 
 void main() {
   setUp(() {
@@ -34,8 +30,8 @@ void main() {
 
   testWidgets('schedule view shows today events', (tester) async {
     await setPhoneSize(tester);
-    final repo = await seededRepository();
-    await tester.pumpWidget(await buildTestApp(repository: repo));
+    final repo = await seededRepository(today: today);
+    await tester.pumpWidget(await buildTestApp(repository: repo, now: now));
     await tester.pumpAndSettle();
 
     expect(find.text('Réunion d\'équipe'), findsOneWidget);
@@ -45,13 +41,13 @@ void main() {
     // The schedule scrolled to today, and the focused date follows it (it
     // used to be computed from stale positions, giving the week's Monday).
     final container = ProviderScope.containerOf(tester.element(find.byType(HomeScreen)));
-    expect(container.read(focusedDateProvider), dateOnly(DateTime.now()));
+    expect(container.read(focusedDateProvider), today);
   });
 
-  testWidgets('drawer switches between the three views', (tester) async {
+  testWidgets('drawer switches between the views', (tester) async {
     await setPhoneSize(tester);
-    final repo = await seededRepository();
-    await tester.pumpWidget(await buildTestApp(repository: repo));
+    final repo = await seededRepository(today: today);
+    await tester.pumpWidget(await buildTestApp(repository: repo, now: now));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Ouvrir le menu'));
@@ -73,7 +69,8 @@ void main() {
     tester.view.physicalSize = const Size(1024, 1800); // tablet, the whole day fits
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(await buildTestApp(repository: await seededRepository()));
+    await tester.pumpWidget(await buildTestApp(
+        repository: await seededRepository(today: today), now: now));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Ouvrir le menu'));
     await tester.pumpAndSettle();
@@ -98,7 +95,8 @@ void main() {
 
   testWidgets('editor: a text-only change asks before closing', (tester) async {
     await setPhoneSize(tester);
-    await tester.pumpWidget(await buildTestApp(repository: await seededRepository()));
+    await tester.pumpWidget(await buildTestApp(
+        repository: await seededRepository(today: today), now: now));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Réunion d\'équipe'));
     await tester.pumpAndSettle();
@@ -114,28 +112,28 @@ void main() {
     expect(find.text('Abandonner les modifications ?'), findsOneWidget);
   });
 
-  testWidgets('month view: tapping a day opens the day sheet', (tester) async {
+  testWidgets('month view: tapping a day opens the day view', (tester) async {
     await setPhoneSize(tester);
-    final repo = await seededRepository();
+    final repo = await seededRepository(today: today);
     await tester.pumpWidget(await buildTestApp(
       repository: repo,
+      now: now,
       prefs: {'viewMode': CalendarViewMode.month.name},
     ));
     await tester.pumpAndSettle();
 
-    final today = DateTime.now();
     await tester.tap(find.text('${today.day}').first);
     await tester.pumpAndSettle();
-    final sheet = find.byType(BottomSheet);
-    expect(sheet, findsOneWidget);
-    expect(find.descendant(of: sheet, matching: find.text('Réunion d\'équipe')), findsOneWidget);
-    expect(find.descendant(of: sheet, matching: find.text('Déjeuner avec Paul')), findsOneWidget);
+    final dayView = find.byType(WeekView);
+    expect(tester.widget<WeekView>(dayView).dayCount, 1);
+    expect(find.descendant(of: dayView, matching: find.text('Réunion d\'équipe')), findsOneWidget);
+    expect(find.descendant(of: dayView, matching: find.text('Déjeuner avec Paul')), findsOneWidget);
   });
 
   testWidgets('create an event with the editor', (tester) async {
     await setPhoneSize(tester);
-    final repo = await seededRepository();
-    await tester.pumpWidget(await buildTestApp(repository: repo));
+    final repo = await seededRepository(today: today);
+    await tester.pumpWidget(await buildTestApp(repository: repo, now: now));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Nouvel événement'));
@@ -155,8 +153,8 @@ void main() {
 
   testWidgets('event details then delete', (tester) async {
     await setPhoneSize(tester);
-    final repo = await seededRepository();
-    await tester.pumpWidget(await buildTestApp(repository: repo));
+    final repo = await seededRepository(today: today);
+    await tester.pumpWidget(await buildTestApp(repository: repo, now: now));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Réunion d\'équipe'));
@@ -175,8 +173,8 @@ void main() {
 
   testWidgets('deleting one occurrence of a recurring event', (tester) async {
     await setPhoneSize(tester);
-    final repo = await seededRepository();
-    await tester.pumpWidget(await buildTestApp(repository: repo));
+    final repo = await seededRepository(today: today);
+    await tester.pumpWidget(await buildTestApp(repository: repo, now: now));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Course à pied').first);
@@ -194,8 +192,8 @@ void main() {
 
   testWidgets('hiding a calendar from the drawer hides its events', (tester) async {
     await setPhoneSize(tester);
-    final repo = await seededRepository();
-    await tester.pumpWidget(await buildTestApp(repository: repo));
+    final repo = await seededRepository(today: today);
+    await tester.pumpWidget(await buildTestApp(repository: repo, now: now));
     await tester.pumpAndSettle();
     expect(find.text('Course à pied'), findsWidgets);
 
@@ -211,9 +209,8 @@ void main() {
 
   testWidgets('mini calendar jumps to a date and today button comes back', (tester) async {
     await setPhoneSize(tester);
-    final repo = await seededRepository();
-    final now = DateTime.now();
-    final target = DateTime(now.year, now.month + 2, 15);
+    final repo = await seededRepository(today: today);
+    final target = DateTime(2027, 1, 15);
     await repo.upsertEvent(CalendarEvent(
       id: 'far',
       calendarId: 'local:default',
@@ -221,7 +218,7 @@ void main() {
       start: DateTime(target.year, target.month, target.day, 10),
       end: DateTime(target.year, target.month, target.day, 11),
     ));
-    await tester.pumpWidget(await buildTestApp(repository: repo));
+    await tester.pumpWidget(await buildTestApp(repository: repo, now: now));
     await tester.pumpAndSettle();
     expect(find.text('Événement lointain'), findsNothing);
 
@@ -236,7 +233,7 @@ void main() {
     await tester.tap(find.descendant(of: picker, matching: find.text('15')).first);
     await tester.pumpAndSettle();
     expect(find.text('Événement lointain'), findsOneWidget);
-    expect(find.text(formatMonthTitleFr(target)), findsOneWidget);
+    expect(find.text('Janvier 2027'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Aller à aujourd\'hui'));
     await tester.pumpAndSettle();
@@ -246,8 +243,8 @@ void main() {
   testWidgets('english locale', (tester) async {
     tester.platformDispatcher.localesTestValue = const [Locale('en', 'US')];
     await setPhoneSize(tester);
-    final repo = await seededRepository();
-    await tester.pumpWidget(await buildTestApp(repository: repo));
+    final repo = await seededRepository(today: today);
+    await tester.pumpWidget(await buildTestApp(repository: repo, now: now));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open menu'));
     await tester.pumpAndSettle();

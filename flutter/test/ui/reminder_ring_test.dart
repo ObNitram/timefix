@@ -181,9 +181,9 @@ void main() {
   testWidgets('opened from its icon, the app shows the alarm that rings', (tester) async {
     final platform = FakeReminderPlatform()..displayed = {61};
     await start(tester, platform);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    leaveApp(tester);
     platform.ringing.add(alert(61, 'Médicament'));
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    returnToApp(tester);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Médicament'), findsOneWidget);
@@ -250,8 +250,8 @@ void main() {
   testWidgets('the time zone of the phone is read again on return to the app', (tester) async {
     await start(tester, FakeReminderPlatform());
     zone = 'Asia/Tokyo';
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    leaveApp(tester);
+    returnToApp(tester);
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
     expect(deviceLocation.name, 'Asia/Tokyo');

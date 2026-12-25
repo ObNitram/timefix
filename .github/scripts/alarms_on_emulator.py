@@ -123,10 +123,16 @@ def tap_on(text, seconds=60):
 # ------------------------------------------------------------------- App
 
 def unlock():
+    """Unlocks the phone, then removes its PIN."""
     def unlocked():
-        shell('input keyevent WAKEUP; wm dismiss-keyguard; input keyevent MENU')
-        return 'KeyguardShowing=true' not in shell('dumpsys activity activities')
+        if 'KeyguardShowing=true' not in shell('dumpsys activity activities'):
+            return True
+        shell('input keyevent WAKEUP; wm dismiss-keyguard')
+        time.sleep(2)
+        shell(f'input text {PIN}; input keyevent ENTER')
+        time.sleep(2)
     wait_for('the phone is unlocked', unlocked)
+    shell(f'locksettings clear --old {PIN}')
 
 
 def running():
@@ -257,7 +263,6 @@ def locked_phone(at):
     assert max(seen) < 0.5, 'The calendar was visible on a locked phone'
     wait_for('the calendar is not left over the lock screen', lambda: displayed() is False, 30)
     screenshot('4-locked-after')
-    shell(f'locksettings clear --old {PIN}')
     unlock()
 
 

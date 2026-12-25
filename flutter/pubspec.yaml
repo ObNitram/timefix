@@ -55,6 +55,10 @@ dependencies:
   flutter_local_notifications: ^23.0.0
   alarm_kit: ^0.1.1
   path_provider: ^2.1.6
+  dynamic_color: ^2.1.0
+  workmanager: ^0.10.11
+  package_info_plus: ^10.2.2
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

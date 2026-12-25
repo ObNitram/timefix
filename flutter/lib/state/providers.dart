@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/date_utils.dart';
 import '../data/caldav/caldav_client.dart';
+import '../data/caldav/pending_changes.dart';
 import '../data/calendar_repository.dart';
 import '../data/credentials.dart';
 import '../data/event_service.dart';
@@ -134,6 +135,12 @@ final occurrencesProvider =
       await ref.watch(repositoryProvider).eventsForRange(range, visible.keys.toSet());
   return expandEvents(events, visible, range);
 }, isAutoDispose: true);
+
+/// Changes made offline and not sent to the server yet.
+final pendingChangesProvider = FutureProvider<PendingChanges>((ref) {
+  ref.watch(dataRevisionProvider);
+  return ref.watch(syncServiceProvider).pendingChanges();
+});
 
 // -----------------------------------------------------------------------------
 // Navigation state

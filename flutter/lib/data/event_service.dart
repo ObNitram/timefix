@@ -3,6 +3,7 @@ import '../domain/models.dart';
 import '../domain/reminders.dart';
 import '../domain/series_edit.dart';
 import 'caldav/caldav_event_writer.dart';
+import 'caldav/pending_changes.dart';
 import 'calendar_repository.dart';
 import 'google/google_calendar_service.dart';
 import 'google/google_event_writer.dart';
@@ -10,6 +11,7 @@ import 'local_event_writer.dart';
 import 'recurrence_scope.dart';
 import 'sync/sync_service.dart';
 
+export 'caldav/pending_changes.dart' show SaveOutcome;
 export 'recurrence_scope.dart';
 
 /// Creates, updates and deletes events. Each kind of calendar (device, Google
@@ -52,7 +54,7 @@ class EventService {
       _google.setDeviceReminders(event, reminders, wholeSeries: wholeSeries);
 
   /// Creates a new event.
-  Future<void> create(CalendarEvent event) async {
+  Future<SaveOutcome> create(CalendarEvent event) async {
     final (cal, source) = await _calendarAndSource(event.calendarId);
     if (cal.readOnly) throw ReadOnlyCalendarException();
     final e = event.copyWith(
@@ -70,6 +72,7 @@ class EventService {
       case SourceType.ical:
         throw ReadOnlyCalendarException();
     }
+    return SaveOutcome.saved;
   }
 
   /// Saves [edited], the new version of the occurrence [original] of
@@ -78,7 +81,7 @@ class EventService {
   /// For a Google instance (edited alone on Google), [deviceScope] says
   /// whether a change of the reminders kept on this device applies to this
   /// occurrence ([RecurrenceScope.thisEvent], the default) or to the series.
-  Future<void> update({
+  Future<SaveOutcome> update({
     required EventOccurrence original,
     required CalendarEvent edited,
     RecurrenceScope scope = RecurrenceScope.all,
@@ -95,7 +98,7 @@ class EventService {
       if (newCal.readOnly) throw ReadOnlyCalendarException();
       if (oldSource.type == SourceType.local && newSource.type == SourceType.local) {
         await _local.update(original, edited, scope);
-        return;
+        return SaveOutcome.saved;
       }
       // Only the occurrences the scope covers are created there.
       final isFirst = original.start == master.start;
@@ -111,7 +114,7 @@ class EventService {
       // A Google instance is moved alone: never delete its whole series.
       await delete(original,
           scope: master.recurringRemoteId != null ? RecurrenceScope.thisEvent : scope);
-      return;
+      return SaveOutcome.saved;
     }
 
     switch (oldSource.type) {
@@ -126,6 +129,7 @@ class EventService {
       case SourceType.ical:
         throw ReadOnlyCalendarException();
     }
+    return SaveOutcome.saved;
   }
 
   /// Local and CalDAV events keep all their reminders with them: a list left
@@ -133,7 +137,7 @@ class EventService {
   Future<void> _clearDeviceReminders(CalendarEvent stored) =>
       repository.setLocalReminders(localReminderKey(stored), const []);
 
-  Future<void> delete(EventOccurrence occurrence,
+  Future<SaveOutcome> delete(EventOccurrence occurrence,
       {RecurrenceScope scope = RecurrenceScope.all}) async {
     final (cal, source) = await _calendarAndSource(occurrence.event.calendarId);
     if (cal.readOnly) throw ReadOnlyCalendarException();
@@ -147,5 +151,6 @@ class EventService {
       case SourceType.ical:
         throw ReadOnlyCalendarException();
     }
+    return SaveOutcome.saved;
   }
 }

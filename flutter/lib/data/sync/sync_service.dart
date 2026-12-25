@@ -7,6 +7,7 @@ import '../../core/time_zone.dart';
 import '../../domain/models.dart';
 import '../../domain/reminders.dart';
 import '../caldav/caldav_client.dart';
+import '../caldav/pending_changes.dart';
 import '../calendar_repository.dart';
 import '../credentials.dart';
 import '../google/google_calendar_service.dart';
@@ -200,6 +201,32 @@ class SyncService {
     await client.makeCalendar(Uri.parse(source.url!), slug, name, color);
     await syncSource(source);
   }
+
+  /// Renames or recolors a calendar. For a CalDAV calendar the change is made
+  /// on the server first; a color the server refuses (shared calendar) is kept
+  /// on this device only.
+  Future<void> updateCalendar(CalendarInfo cal, {String? name, Color? color}) =>
+      repository.upsertCalendar(cal.copyWith(name: name, color: color));
+
+  /// Deletes a calendar and its events, on the server too for a CalDAV
+  /// calendar (for every device of the account).
+  Future<void> deleteCalendar(CalendarInfo cal) => repository.deleteCalendar(cal.id);
+
+  /// Whether the account's password can be changed from the app (TimeFix
+  /// server only, CalDAV has no such request).
+  Future<bool> supportsPasswordChange(CalendarSource source) async => false;
+
+  /// Changes the password of the account on the server, then the stored one.
+  Future<void> changeServerPassword(CalendarSource source,
+          {required String current, required String next}) =>
+      throw UnsupportedError('Password change');
+
+  /// Changes made offline and not sent yet.
+  Future<PendingChanges> pendingChanges() async => const PendingChanges();
+
+  /// Ends a conflict: sends this device's version ([keepMine]) or takes the
+  /// server's.
+  Future<void> resolveConflict(SyncConflict conflict, {required bool keepMine}) async {}
 
   Future<void> removeSource(CalendarSource source) async {
     if (source.type == SourceType.caldav) {

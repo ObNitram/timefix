@@ -260,7 +260,10 @@ class _MonthDay {
   _MonthDay replacement(DateTime date, {required bool fromEnd}) {
     final left = RuleMove._length(date) - date.day;
     if (weekday == null) return _MonthDay(fromEnd ? -left - 1 : date.day);
-    return _MonthDay(fromEnd ? -(left ~/ 7 + 1) : (date.day - 1) ~/ 7 + 1, date.weekday);
+    final position = fromEnd ? -(left ~/ 7 + 1) : (date.day - 1) ~/ 7 + 1;
+    // Most months have no 5th Friday: it is the last one (or the first one,
+    // counted from the end).
+    return _MonthDay(position.abs() == 5 && position != number ? -position.sign : position, date.weekday);
   }
 
   /// This day in the month of [month], null when the month has none.

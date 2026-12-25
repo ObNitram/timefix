@@ -82,6 +82,9 @@ Principes :
   déjà sur l'appareil pour d'autres dates y restent. « Tous les événements » et
   « cet événement et les suivants » modifient la série elle-même, demandée à
   Google à ce moment-là.
+* Quand une règle ne peut pas suivre une occurrence déplacée (du lundi au
+  vendredi, une semaine sur deux…), l'app ne propose pas « tous les
+  événements », ou « et les suivants » si des occurrences étaient perdues.
 * Une erreur est toujours expliquée en langage courant (`ui/errors.dart`). Le
   texte technique reste accessible depuis l'écran du compte, bouton « Détails ».
 

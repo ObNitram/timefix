@@ -263,11 +263,13 @@ void main() {
   });
 
   test('the last day of a series is read in its time zone', () {
+    DateTime? last(String rule, {bool allDay = false, String? timeZone}) =>
+        EventClock(allDay: allDay, timeZone: timeZone).untilWall(parseRrule(rule).until);
     // Midnight in Tokyo is the day before in UTC.
-    expect(rruleLastDay('FREQ=DAILY;UNTIL=20261130T145959Z', timeZone: 'Asia/Tokyo'), DateTime(2026, 11, 30));
-    expect(rruleLastDay('FREQ=DAILY;UNTIL=20261130T150000Z', timeZone: 'Asia/Tokyo'), DateTime(2026, 12, 1));
-    expect(rruleLastDay('FREQ=DAILY;UNTIL=20261130', allDay: true), DateTime(2026, 11, 30));
-    expect(rruleLastDay('FREQ=DAILY;COUNT=3'), isNull);
+    expect(last('FREQ=DAILY;UNTIL=20261130T145959Z', timeZone: 'Asia/Tokyo'), DateTime.utc(2026, 11, 30, 23, 59, 59));
+    expect(last('FREQ=DAILY;UNTIL=20261130T150000Z', timeZone: 'Asia/Tokyo'), DateTime.utc(2026, 12, 1));
+    expect(dateOnly(last('FREQ=DAILY;UNTIL=20261130', allDay: true)!), DateTime(2026, 11, 30));
+    expect(last('FREQ=DAILY;COUNT=3'), isNull);
   });
 
   test('a series cut before an occurrence ends with the day before', () {

@@ -116,6 +116,29 @@ void main() {
     });
   });
 
+  testWidgets('moved to a day its rule cannot follow, a series cannot be changed as a whole', (tester) async {
+    final repo = await phoneRepository([
+      CalendarEvent(
+          id: 'e',
+          calendarId: 'phone',
+          title: 'Point du jour',
+          start: DateTime(2026, 7, 20, 9),
+          end: DateTime(2026, 7, 20, 10),
+          rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'),
+    ]);
+    await pumpApp(tester, repository: repo);
+    await openExisting(tester, repo, 'e');
+    await tap(tester, find.textContaining('21 juil').first);
+    await tap(tester, find.descendant(of: find.byType(DatePickerDialog), matching: find.text('22')));
+    await tap(tester, find.text('OK'));
+    await tap(tester, saveButton);
+    expect(find.text('Cet événement et les suivants'), findsOneWidget);
+    expect(find.text('Tous les événements'), findsNothing);
+    await tap(tester, find.text('OK'));
+    expect(find.byType(Dialog), findsNothing);
+    expect(await repo.searchEvents('Point du jour', {'phone'}), hasLength(2));
+  });
+
   testWidgets('a time range chosen in the calendar is kept', (tester) async {
     final repo = await phoneRepository();
     await pumpApp(tester, repository: repo);

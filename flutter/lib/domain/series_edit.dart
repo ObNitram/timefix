@@ -35,14 +35,6 @@ int instancesBefore(CalendarEvent master, DateTime before) {
   return RecurrenceExpander.ruleInstances(master, to: wall).where((d) => d.isBefore(wall)).length;
 }
 
-/// "This and following": the series that continues [master] from its
-/// occurrence at [occurrenceStart], edited into [edited] (whose start is that
-/// occurrence's new start). A rule left unchanged keeps the remaining COUNT
-/// and its excluded dates, and follows the move of the occurrence; a rule
-/// chosen by the user applies as it is.
-CalendarEvent followingSeries(CalendarEvent master, DateTime occurrenceStart, CalendarEvent edited) =>
-    _SeriesEdit(master, occurrenceStart, edited, following: true).series;
-
 /// "All": [master] edited into [edited], its occurrence at [occurrenceStart]
 /// standing for the whole series. The series starts where its first
 /// occurrence lands once moved like that occurrence was, or on the first date
@@ -55,10 +47,17 @@ CalendarEvent wholeSeries(CalendarEvent master, DateTime occurrenceStart, Calend
 /// [occurrenceStart] to the start of [edited]. When it cannot (a Monday of
 /// "Monday to Friday" moved to a Tuesday, the last working day of the month
 /// moved to the day before…), [wholeSeries] applies the other changes and
-/// leaves the days as they are: only "this event" and "this and following"
-/// make sense then.
+/// leaves the days as they are: "all" makes no sense then.
 bool seriesCanFollow(CalendarEvent master, DateTime occurrenceStart, CalendarEvent edited) =>
     _SeriesEdit(master, occurrenceStart, edited, following: false).follows;
+
+/// Whether [splitSeries] keeps the occurrences that come after the one at
+/// [occurrenceStart]. When the rule cannot follow a move, the new series
+/// starts on a day that the rule does not give: it could skip some of them, or
+/// change the weeks of "every other week". And a date added to a series does
+/// not tell how its rule goes on from there.
+bool splitKeepsNext(CalendarEvent master, DateTime occurrenceStart, CalendarEvent edited) =>
+    _SeriesEdit(master, occurrenceStart, edited, following: true).keepsNext;
 
 /// [event] starting on the first date of its rule, for a rule chosen by the
 /// user that does not include the current date ("every Tuesday" for an event
@@ -161,6 +160,9 @@ class _SeriesEdit {
   /// Whether the occurrences follow the move of the edited one.
   bool follows = true;
 
+  /// Whether those after it are still there. See [splitKeepsNext].
+  bool keepsNext = true;
+
   late DateTime? Function(DateTime wall) _move;
 
   /// Wall-clock time of the occurrence of [master] at [start].
@@ -244,6 +246,37 @@ class _SeriesEdit {
       follows = _has(series, _after.start(_to));
     }
     if (!follows) apply(OccurrenceMove(rule, _from, still, allDay: edited.allDay));
+    if (rule == null) return;
+    keepsNext = !extra &&
+        (follows ||
+            RecurrenceExpander.ruleInstances(master, from: _from)
+                .where((d) => d != _from)
+                .take(12)
+                .map(_move)
+                .nonNulls
+                .every((d) => d == _to || _has(series, _after.start(d))));
+    if (rule != master.rrule) _cutAtNewEnd();
+  }
+
+  /// The user chose another end. What was changed or added after it goes with
+  /// the occurrences that the series does not have any more.
+  void _cutAtNewEnd() {
+    final until = _after.untilWall(parseRrule(series.rrule!).until);
+    final shorter = until != null &&
+        RecurrenceExpander.ruleInstances(master, from: until.add(const Duration(seconds: 1))).isNotEmpty;
+    final cut = series.copyWith(rdates: [
+      for (final d in series.rdates)
+        if (!shorter || !_after.wall(d).isAfter(until)) d,
+    ]);
+    series = cut.copyWith(exdates: [for (final d in cut.exdates) if (_has(cut, d)) d]);
+    final move = _move;
+    _move = (wall) {
+      final moved = move(wall);
+      final lost = moved != null &&
+          _has(master, _before.start(wall)) &&
+          !_has(cut, _after.start(moved));
+      return lost ? null : moved;
+    };
   }
 
   CalendarEvent _moved(OccurrenceMove move, String? rule) {
@@ -431,10 +464,12 @@ SeriesParts editWholeSeries({
 }
 
 /// "This and following": [master] is cut before its occurrence at
-/// [occurrenceStart], and continues as a new series edited into [edited].
-/// Each modified occurrence goes to the series it belongs to. The events of
-/// `following` still have the identity of the old series: the caller gives
-/// them a new one.
+/// [occurrenceStart], and continues as a new series edited into [edited]
+/// (whose start is that occurrence's new start). A rule left unchanged keeps
+/// the remaining COUNT and its excluded dates, and follows the move of the
+/// occurrence; a rule chosen by the user applies as it is. Each modified
+/// occurrence goes to the series it belongs to. The events of `following` still
+/// have the identity of the old series: the caller gives them a new one.
 ({SeriesParts ended, SeriesParts following}) splitSeries({
   required CalendarEvent master,
   required List<CalendarEvent> overrides,
@@ -458,9 +493,12 @@ SeriesParts endSeriesBefore({
 }) {
   final rule = master.rrule ?? '';
   bool before(DateTime d) => d.isBefore(occurrenceStart);
+  // A series that is over already, but for a date added later, keeps its end.
+  final goesOn = parseRrule(rule).pattern == null ||
+      RecurrenceExpander.ruleInstances(master, from: EventClock.of(master).wall(occurrenceStart)).isNotEmpty;
   return (
     master: master.copyWith(
-      rrule: rule.isEmpty
+      rrule: rule.isEmpty || !goesOn
           ? null
           : rruleEndingBefore(rule, occurrenceStart, master.allDay, timeZone: master.timeZone),
       exdates: master.exdates.where(before).toList(),

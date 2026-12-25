@@ -283,14 +283,6 @@ String formatICalendarDate(DateTime wall, EventClock clock) {
   return '${date(utc)}T${_two(utc.hour)}${_two(utc.minute)}${_two(utc.second)}Z';
 }
 
-/// Last day (local midnight) a series may repeat on according to the UNTIL of
-/// its [rule], to show it: UNTIL itself is written in UTC, where the day may
-/// be another one. Null without an UNTIL.
-DateTime? rruleLastDay(String rule, {bool allDay = false, String? timeZone}) {
-  final until = EventClock(allDay: allDay, timeZone: timeZone).untilWall(parseRrule(rule).until);
-  return until == null ? null : DateTime(until.year, until.month, until.day);
-}
-
 /// Returns [rule] with an UNTIL set so that the series stops before
 /// [occurrenceStart] ("this and following" edits / deletions). The series
 /// ends with the day before, in the time zone of the event: that is the last

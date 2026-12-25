@@ -346,14 +346,15 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
     RecurrenceScope? scope;
     if (original != null && (original.isRecurring || _isGoogleInstance)) {
       final ruleChanged = draft.rrule != _initial.rrule || !listEquals(draft.rdates, _initial.rdates);
-      final s = await askRecurrenceScope(
-        context,
-        title: l10n.editRecurringTitle,
-        confirmLabel: l10n.ok,
-        options: ruleChanged
-            ? const [RecurrenceScope.thisAndFollowing, RecurrenceScope.all]
-            : RecurrenceScope.values,
-      );
+      var options = const [RecurrenceScope.thisAndFollowing, RecurrenceScope.all];
+      if (!ruleChanged) {
+        setState(() => _saving = true); // Google may be slow to give the rule.
+        options = await service.scopesFor(occurrence!, edited);
+        if (!mounted) return;
+        setState(() => _saving = false);
+      }
+      final s = await askRecurrenceScope(context,
+          title: l10n.editRecurringTitle, confirmLabel: l10n.ok, options: options);
       if (s == null) return;
       scope = s;
     }

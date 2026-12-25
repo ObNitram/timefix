@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:timefix/core/date_utils.dart';
 import 'package:timefix/data/caldav/caldav_client.dart';
 import 'package:timefix/data/calendar_repository.dart';
@@ -178,6 +179,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(await starts(), [at(11, 14), at(12, 17), at(13, 14)]);
       // Undoing it would be a second exception.
+      expect(find.textContaining('Déplacé'), findsOneWidget);
+      expect(find.text('Annuler'), findsNothing);
+    });
+
+    testWidgets('of a series offers only what its rule can follow', (tester) async {
+      await repo.upsertEvent(testEvent('Point du jour', at(9, 14), at(9, 15), rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'));
+      await openApp(tester, view: CalendarViewMode.week, repository: repo);
+      await moveEvent(tester, at(12, 14, 30), at(13, 14, 30));
+      expect(find.text('Cet événement et les suivants'), findsOneWidget);
+      expect(find.text('Tous les événements'), findsNothing);
+      await tester.tap(find.widgetWithText(TextButton, 'Annuler'));
+      await tester.pumpAndSettle();
+
+      await moveEvent(tester, at(12, 14, 30), at(12, 16, 30));
+      expect(find.text('Tous les événements'), findsOneWidget);
+    });
+
+    testWidgets('of a Google series asks too, and cannot be undone', (tester) async {
+      final google = FakeGoogleGateway()
+        ..calendars.add(gcal.CalendarListEntry(id: 'me@example.com', summary: 'Perso', accessRole: 'owner'));
+      final series = google.events['me@example.com'] = [
+        gcal.Event(
+            id: 'S',
+            summary: 'Équipe',
+            start: gcal.EventDateTime(dateTime: at(3, 14).toUtc(), timeZone: 'UTC'),
+            end: gcal.EventDateTime(dateTime: at(3, 15).toUtc(), timeZone: 'UTC'),
+            recurrence: ['RRULE:FREQ=WEEKLY']),
+      ];
+      final container =
+          await openApp(tester, view: CalendarViewMode.week, repository: repo, google: google);
+      await container.read(syncServiceProvider).addGoogleAccount();
+      container.read(dataRevisionProvider.notifier).bump();
+      await tester.pumpAndSettle();
+
+      await moveEvent(tester, at(10, 14, 30), at(10, 17, 30));
+      expect(series, hasLength(1), reason: 'nothing is saved before the answer');
+      await tester.tap(find.widgetWithText(TextButton, 'OK'));
+      await tester.pumpAndSettle();
+      expect(series.first.start!.dateTime, at(3, 14).toUtc());
+      expect(series.last.start!.dateTime!.toLocal(), at(10, 17));
       expect(find.textContaining('Déplacé'), findsOneWidget);
       expect(find.text('Annuler'), findsNothing);
     });

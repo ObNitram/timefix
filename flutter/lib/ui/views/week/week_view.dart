@@ -356,10 +356,14 @@ class _WeekViewState extends ConsumerState<WeekView>
         '${formatShortDate(context, block.start)}, ${formatOccurrenceTime(context, moved)}');
     blocks.show(block);
 
+    final edited = event.copyWith(start: block.start, end: block.end);
+    final inSeries = event.isRecurring || event.recurringRemoteId != null;
     var scope = RecurrenceScope.all;
-    if (event.isRecurring) {
+    if (inSeries) {
+      final options = await service.scopesFor(occurrence, edited);
+      if (!mounted) return blocks.clear();
       final chosen = await askRecurrenceScope(context,
-          title: l10n.editRecurringTitle, confirmLabel: l10n.ok);
+          title: l10n.editRecurringTitle, confirmLabel: l10n.ok, options: options);
       if (chosen == null) {
         blocks.clear();
         return;
@@ -371,7 +375,7 @@ class _WeekViewState extends ConsumerState<WeekView>
       try {
         await service.update(
           original: occurrence,
-          edited: event.copyWith(start: block.start, end: block.end),
+          edited: edited,
           scope: scope,
         );
       } finally {
@@ -390,7 +394,7 @@ class _WeekViewState extends ConsumerState<WeekView>
         content: Text(message),
         // Undoing an edit of a series would leave a second exception, or a
         // second series: only offered when it really restores what was there.
-        action: event.isRecurring
+        action: inSeries
             ? null
             : SnackBarAction(
                 label: l10n.undo,

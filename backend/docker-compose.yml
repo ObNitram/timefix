@@ -1,9 +1,9 @@
 # TimeFix CalDAV server with PostgreSQL.
-#   cp .env.example .env   # then edit the passwords
+#   cp .env.example .env   # then fill in the passwords
 #   docker compose up -d
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: timefix
@@ -26,14 +26,24 @@ services:
         condition: service_healthy
     environment:
       Database__Provider: Postgres
-      Database__ConnectionString: "Host=db;Database=timefix;Username=timefix;Password=${POSTGRES_PASSWORD}"
+      # PostgreSQL accepts 100 connections: at a peak, requests wait for one
+      # instead of being refused.
+      Database__ConnectionString: "Host=db;Database=timefix;Username=timefix;Maximum Pool Size=50"
+      # Apart, because a connection string would need some characters escaped.
+      Database__Password: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       Admin__Username: ${TIMEFIX_ADMIN_USERNAME:-admin}
       Admin__Password: ${TIMEFIX_ADMIN_PASSWORD:?Set TIMEFIX_ADMIN_PASSWORD in .env}
       DefaultCalendarName: ${TIMEFIX_DEFAULT_CALENDAR_NAME:-Personnel}
       # true when a reverse proxy (HTTPS) is the only way to reach the server.
       ReverseProxy__Enabled: ${TIMEFIX_BEHIND_PROXY:-false}
+      ReverseProxy__KnownNetworks: ${TIMEFIX_PROXY_NETWORKS:-}
+      PathBase: ${TIMEFIX_PATH_BASE:-}
+      RateLimit__PermitsPerMinute: ${TIMEFIX_CLIENT_LIMIT:-600}
+      RateLimit__AuthenticatedPermitsPerMinute: ${TIMEFIX_USER_LIMIT:-10000}
+    # Plain HTTP: only for this machine, unless TIMEFIX_BIND says otherwise. A
+    # firewall such as ufw does not filter the ports published by Docker.
     ports:
-      - "${TIMEFIX_PORT:-8080}:8080"
+      - "${TIMEFIX_BIND:-127.0.0.1}:${TIMEFIX_PORT:-8080}:8080"
 
 volumes:
   postgres-data:

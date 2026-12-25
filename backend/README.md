@@ -6,103 +6,227 @@ l'application TimeFix, qui s'y connecte comme à n'importe quel serveur CalDAV.
 
 ## Démarrage rapide (Docker)
 
-### Avec PostgreSQL (recommandé à plusieurs utilisateurs)
-
 ```bash
 cd backend
-cp .env.example .env    # puis changer les mots de passe
+cp .env.example .env
+openssl rand -hex 16    # affiche un mot de passe au hasard, une fois par mot de passe
+```
+
+Ouvrir `.env` et remplir `TIMEFIX_ADMIN_PASSWORD` (compte administrateur) et
+`POSTGRES_PASSWORD` (base de données). Docker refuse de démarrer tant qu'ils sont
+vides, et le serveur refuse les mots de passe d'exemple de ce dépôt.
+
+Choisir ensuite la base de données dans `.env` :
+
+* PostgreSQL, recommandé à plusieurs utilisateurs :
+  `COMPOSE_FILE=docker-compose.yml` (déjà le cas) ;
+* SQLite, un seul conteneur, idéal pour un usage personnel :
+  `COMPOSE_FILE=docker-compose.sqlite.yml` (`POSTGRES_PASSWORD` est alors
+  inutile).
+
+```bash
 docker compose up -d
+curl http://localhost:8080/health    # répond « ok », depuis la même machine
 ```
 
-### Avec SQLite (un seul conteneur, idéal pour un usage personnel)
-
-```bash
-cd backend
-cp .env.example .env    # POSTGRES_PASSWORD est alors inutile
-docker compose -f docker-compose.sqlite.yml up -d
-```
-
-Au premier démarrage, le compte administrateur défini par
-`TIMEFIX_ADMIN_USERNAME` / `TIMEFIX_ADMIN_PASSWORD` est créé avec un calendrier
-« Personnel ». Le serveur écoute sur le port `TIMEFIX_PORT` (8080 par défaut).
-
-Dans l'application : **Ajouter un calendrier → Compte CalDAV**, avec l'adresse
-du serveur, l'identifiant et le mot de passe.
+Au premier démarrage, le serveur crée le compte administrateur, avec un
+calendrier « Personnel ».
 
 ## HTTPS
 
 L'authentification est en HTTP Basic, comme pour tous les serveurs CalDAV : le
-serveur **doit** être exposé en HTTPS derrière un reverse proxy. Exemple avec
-Caddy, qui obtient le certificat automatiquement :
+mot de passe est envoyé à chaque requête. Le serveur **doit** donc être derrière
+un reverse proxy en HTTPS. Pour cette raison, le port 8080 n'est ouvert que sur
+la machine elle-même (`127.0.0.1`).
+
+### Avec le proxy fourni
+
+Il faut un nom de domaine qui pointe vers la machine, et les ports 80 et 443
+ouverts. Dans `.env`, ajouter `docker-compose.https.yml` et le nom de domaine :
 
 ```
-cal.exemple.fr {
-    reverse_proxy localhost:8080
-}
+COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+TIMEFIX_DOMAIN=cal.exemple.fr
 ```
 
-Mettre alors `TIMEFIX_BEHIND_PROXY=true` (pour que la limitation de débit et le
-blocage anti-force brute utilisent la vraie adresse du client) et ne plus
-exposer le port 8080 publiquement. Pour servir sous un sous-chemin
-(`https://exemple.fr/agenda`), définir `PathBase=/agenda`.
+Puis lancer `docker compose up -d`. Caddy obtient et renouvelle le certificat,
+il n'y a rien d'autre à régler. (Sous Windows, séparer les fichiers par `;`.)
+
+### Avec un autre reverse proxy
+
+Mettre `TIMEFIX_BEHIND_PROXY=true` dans `.env`, relancer `docker compose up -d`,
+puis configurer le proxy.
+
+* Proxy installé sur la machine, par exemple Caddy :
+
+  ```
+  cal.exemple.fr {
+      header Strict-Transport-Security "max-age=31536000"
+      reverse_proxy localhost:8080
+  }
+  ```
+
+  Avec nginx, ajouter
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` et
+  `proxy_set_header X-Forwarded-Proto $scheme;`.
+* Proxy dans un autre conteneur : le relier au réseau du serveur
+  (`docker network connect backend_default NOM_DU_PROXY`) et utiliser l'adresse
+  `server:8080`.
+
+`TIMEFIX_BEHIND_PROXY=true` sert à limiter les essais de mots de passe pour
+chaque client, et non pour tous ensemble. L'en-tête `X-Forwarded-For` n'est
+accepté que s'il vient de la machine ou d'un réseau privé. Si le proxy a une
+adresse publique, l'indiquer dans `TIMEFIX_PROXY_NETWORKS`, et choisir l'adresse
+d'écoute avec `TIMEFIX_BIND`.
+
+Pour servir sous un sous-chemin (`https://exemple.fr/agenda`), définir
+`TIMEFIX_PATH_BASE=/agenda`. Le proxy doit transmettre l'adresse complète, sans
+retirer `/agenda`.
+
+### Essai sur le réseau local, sans HTTPS
+
+`TIMEFIX_BIND=0.0.0.0` ouvre le port à tout le réseau, par exemple pour essayer
+l'application avec un téléphone. Les mots de passe circulent alors en clair : à
+réserver à un réseau de confiance. Un pare-feu comme `ufw` ne filtre pas les
+ports ouverts par Docker.
+
+## Connecter l'application
+
+**Ajouter un calendrier → Compte CalDAV**, avec l'adresse du serveur
+(`https://cal.exemple.fr`), l'identifiant et le mot de passe.
 
 ## Gestion des comptes
 
 Il n'y a pas d'inscription publique : l'administrateur crée les comptes avec
 l'API d'administration. Chaque nouveau compte reçoit un calendrier « Personnel ».
+Dans les exemples, `curl` demande le mot de passe de l'administrateur.
 
 ```bash
 # Créer un utilisateur
-curl -u admin:MOT_DE_PASSE_ADMIN -H 'Content-Type: application/json' -d '{"username":"marie","password":"un-mot-de-passe"}' https://cal.exemple.fr/api/admin/users
+curl -u admin -H 'Content-Type: application/json' -d '{"username":"marie","password":"…"}' https://cal.exemple.fr/api/admin/users
 ```
 
 ```bash
 # Lister les utilisateurs
-curl -u admin:MOT_DE_PASSE_ADMIN https://cal.exemple.fr/api/admin/users
+curl -u admin https://cal.exemple.fr/api/admin/users
 ```
 
 ```bash
 # Réinitialiser un mot de passe
-curl -u admin:MOT_DE_PASSE_ADMIN -X PUT -H 'Content-Type: application/json' -d '{"password":"nouveau-mot-de-passe"}' https://cal.exemple.fr/api/admin/users/marie/password
+curl -u admin -X PUT -H 'Content-Type: application/json' -d '{"password":"…"}' https://cal.exemple.fr/api/admin/users/marie/password
 ```
 
 ```bash
 # Supprimer un utilisateur (et ses calendriers)
-curl -u admin:MOT_DE_PASSE_ADMIN -X DELETE https://cal.exemple.fr/api/admin/users/marie
+curl -u admin -X DELETE https://cal.exemple.fr/api/admin/users/marie
 ```
 
 | Méthode | Route | Accès | Rôle |
 |---|---|---|---|
 | `GET` | `/api/me` | utilisateur | Infos du compte et URL CalDAV |
-| `PUT` | `/api/me/password` | utilisateur | Changer son mot de passe (`currentPassword`, `newPassword`) |
+| `PUT` | `/api/me/password` | utilisateur | Changer son mot de passe |
 | `GET` | `/api/admin/users` | admin | Lister les comptes |
 | `POST` | `/api/admin/users` | admin | Créer un compte (`username`, `password`, `isAdmin`) |
 | `PUT` | `/api/admin/users/{username}/password` | admin | Réinitialiser un mot de passe |
 | `DELETE` | `/api/admin/users/{username}` | admin | Supprimer un compte (pas le dernier admin) |
 
-Règles : identifiant de 2 à 32 caractères (`a-z`, `0-9`, `.`, `_`, `-`),
-mot de passe d'au moins 8 caractères. Après 10 échecs d'authentification en
-5 minutes, l'adresse IP est bloquée temporairement.
+L'identifiant fait 2 à 32 caractères (`a-z`, `0-9`, `.`, `_`, `-`) et le mot de
+passe au moins 8.
+
+`GET /api/me` répond :
+
+```json
+{
+  "username": "marie",
+  "isAdmin": false,
+  "principalUrl": "/dav/principals/marie/",
+  "calendarHomeUrl": "/dav/calendars/marie/"
+}
+```
+
+`PUT /api/me/password` attend `{"currentPassword": "…", "newPassword": "…"}` et
+répond `204`. L'ancien mot de passe est refusé dès la requête suivante.
+
+| Code | Cause |
+|---|---|
+| `400` | Champ absent, mot de passe trop court ou identifiant non valide |
+| `401` | Identifiant ou mot de passe incorrect |
+| `403` | `currentPassword` incorrect, ou droits d'administrateur nécessaires |
+| `404` | Compte inconnu |
+| `409` | Ce compte existe déjà, ou c'est le dernier administrateur |
+| `429` | Trop d'essais ou de requêtes : attendre le nombre de secondes de `Retry-After` |
+
+### Mots de passe
+
+`TIMEFIX_ADMIN_PASSWORD` ne sert qu'à créer le compte administrateur. Le modifier
+ensuite dans `.env` ne change rien (le serveur le signale dans son journal).
+Chacun, administrateur compris, change son mot de passe avec :
+
+```bash
+curl -u admin -X PUT -H 'Content-Type: application/json' -d '{"currentPassword":"…","newPassword":"…"}' https://cal.exemple.fr/api/me/password
+```
+
+Si l'administrateur a perdu le sien, cette commande en affiche un nouveau :
+
+```bash
+docker compose exec server dotnet TimeFix.Server.dll reset-password admin
+```
+
+De même, PostgreSQL ne lit `POSTGRES_PASSWORD` qu'à la création de sa base. Pour
+en changer, le faire d'abord dans la base, puis dans `.env`, et relancer
+`docker compose up -d` :
+
+```bash
+docker compose exec db psql -U timefix -c '\password'
+```
+
+### Essais de mots de passe
+
+Après 10 mots de passe différents refusés en 5 minutes pour un compte, ce compte
+est bloqué pour ce client jusqu'à la fin des 5 minutes (code `429`). Les autres
+comptes et les autres clients ne sont pas concernés, et un appareil déjà connecté
+continue de fonctionner. Un client qui échoue 100 fois, tous comptes confondus,
+ne peut plus essayer de comptes jamais utilisés depuis son adresse. Un client est
+une adresse IPv4 ou un réseau IPv6 (`/64`). Le journal du serveur indique son adresse.
+
+## Mise à jour
+
+Les migrations de la base sont appliquées automatiquement au démarrage.
+
+```bash
+git pull
+docker compose pull --ignore-buildable
+docker compose build --pull
+docker compose up -d
+```
+
+À faire de temps en temps, même sans nouvelle version de TimeFix : ces commandes
+récupèrent aussi les correctifs de sécurité de .NET et de Caddy. Ne pas changer la version majeure de
+PostgreSQL (17) dans le compose : ses données ne sont pas compatibles d'une
+version majeure à l'autre.
 
 ## Configuration
 
-Variables d'environnement (`__` sépare les niveaux) :
+Variables d'environnement du serveur (`__` sépare les niveaux). Dans `.env`, les
+fichiers Docker Compose donnent les plus utiles sous un nom plus simple, voir
+[`.env.example`](.env.example).
 
 | Variable | Défaut | Description |
 |---|---|---|
 | `Database__Provider` | `Sqlite` | `Sqlite` ou `Postgres` |
 | `Database__ConnectionString` | `Data Source=/data/timefix.db` | Chaîne de connexion |
-| `Admin__Username` / `Admin__Password` | — | Premier administrateur, créé si la base est vide |
+| `Database__Password` | — | Mot de passe PostgreSQL, s'il n'est pas dans la chaîne de connexion |
+| `Admin__Username` / `Admin__Password` | — | Administrateur créé s'il n'y en a aucun |
 | `DefaultCalendarName` | `Personnel` | Nom du calendrier créé pour chaque compte |
-| `ReverseProxy__Enabled` | `false` | Faire confiance à `X-Forwarded-For` / `X-Forwarded-Proto` |
+| `ReverseProxy__Enabled` | `false` | Lire l'adresse du client dans `X-Forwarded-For` / `X-Forwarded-Proto` |
+| `ReverseProxy__KnownNetworks` | machine et réseaux privés | Adresses ou réseaux du proxy, séparés par des virgules |
 | `PathBase` | — | Préfixe d'URL si servi sous un sous-chemin |
 | `CalDav__MaxResourceSize` | `1000000` | Taille maximale d'un événement (octets) |
 | `CalDav__MaxCalendarsPerUser` | `100` | Calendriers par compte (`0` : pas de limite) |
 | `CalDav__MaxObjectsPerCalendar` | `50000` | Événements par calendrier (`0` : pas de limite) |
 | `CalDav__MaxBytesPerUser` | `1000000000` | Taille totale des événements d'un compte, en octets (`0` : pas de limite) |
-| `RateLimit__PermitsPerMinute` | `600` | Requêtes par minute et par adresse IP |
-
-Les migrations de la base sont appliquées automatiquement au démarrage.
+| `RateLimit__PermitsPerMinute` | `600` | Requêtes par minute et par client, sans mot de passe valide |
+| `RateLimit__AuthenticatedPermitsPerMinute` | `10000` | Requêtes par minute et par utilisateur connecté |
 
 ## Protocole
 
@@ -207,9 +331,9 @@ src/TimeFix.Server/
 │   ├── Dav*.cs, SyncToken.cs    XML WebDAV, chemins, jetons de synchronisation
 │   ├── Ics*.cs    lecture et écriture d'iCalendar : texte, composants, dates, contrôles
 │   └── Calendar*.cs, OccurrenceFinder.cs…    filtres, occurrences, export, heures occupées
-├── Auth/        authentification Basic (cache des vérifications, blocage anti-force brute)
+├── Auth/        authentification Basic, limites d'essais et de requêtes, reverse proxy
 ├── Users/       comptes (création, mots de passe, admin initial)
 ├── Api/         API JSON d'administration
 ├── Data/        Entity Framework Core (SQLite / PostgreSQL) et migrations
-└── Program.cs   configuration, limitation de débit, routes, healthcheck Docker
+└── Program.cs   configuration, routes, commandes healthcheck et reset-password
 ```

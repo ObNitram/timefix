@@ -49,13 +49,67 @@ jobs:
         run: dotnet test -c Release --no-build
 
   docker:
-    name: Docker image
+    name: Docker (${{ matrix.database }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: PostgreSQL
+            compose: docker-compose.yml
+          - database: SQLite
+            compose: docker-compose.sqlite.yml
+    env:
+      # Characters that a connection string or a shell could misread.
+      TIMEFIX_ADMIN_PASSWORD: ci-only;"$x'
+      POSTGRES_PASSWORD: aB3;xZ9!"q'$x
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - name: Build the image
-        run: docker build -t timefix-server:ci backend
+      - name: The compose file refuses to start without passwords
+        run: |
+          cp .env.example .env
+          sed -i 's/^COMPOSE_FILE=.*/COMPOSE_FILE=${{ matrix.compose }}/' .env
+          if env -u TIMEFIX_ADMIN_PASSWORD -u POSTGRES_PASSWORD docker compose config --quiet; then
+            echo 'It accepts an .env.example that was not edited'; exit 1
+          fi
+          docker compose config --quiet
+      - name: Build and start the server
+        run: docker compose up --build --detach
+      - name: Requests to the server
+        run: |
+          ../.github/scripts/check-server.sh http://127.0.0.1:8080
+          [ "$(docker compose exec -T server id -u)" -gt 0 ]
+      - name: The same server behind the HTTPS proxy
+        env:
+          COMPOSE_FILE: ${{ matrix.compose }}:docker-compose.https.yml
+          TIMEFIX_DOMAIN: localhost
+        run: |
+          docker compose config --quiet
+          docker compose up --detach
+          ../.github/scripts/check-server.sh https://localhost
+          if curl --silent --max-time 5 http://127.0.0.1:8080/health; then
+            echo 'The server can still be reached without the proxy'; exit 1
+          fi
+      - name: A lost password can be replaced
+        env:
+          COMPOSE_FILE: ${{ matrix.compose }}:docker-compose.https.yml
+          TIMEFIX_DOMAIN: localhost
+        run: |
+          new=$(docker compose exec -T server dotnet TimeFix.Server.dll reset-password admin |
+            sed -n "s/^New password of 'admin': //p")
+          TIMEFIX_ADMIN_PASSWORD=$new ../.github/scripts/check-server.sh https://localhost
+      - name: Logs
+        if: failure()
+        env:
+          COMPOSE_FILE: ${{ matrix.compose }}:docker-compose.https.yml
+          TIMEFIX_DOMAIN: localhost
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color
 
   flutter:
     name: Flutter (${{ matrix.tz }})

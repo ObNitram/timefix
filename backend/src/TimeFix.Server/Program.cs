@@ -1,6 +1,4 @@
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.ResponseCompression;
 using TimeFix.Server.Api;
@@ -33,6 +31,10 @@ builder.Services.AddTimeFixDatabase(config);
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.AddScoped<UserService>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.AddSingleton<CheckedPasswords>();
+builder.Services.AddScoped<LoginService>();
 builder.Services.AddScoped<CalDavHandler>();
 builder.Services.Configure<CalDavOptions>(config.GetSection(CalDavOptions.Section));
 
@@ -49,33 +51,28 @@ builder.Services.AddAuthentication(BasicAuthenticationHandler.SchemeName)
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy(AccountEndpoints.AdminPolicy, p => p.RequireClaim(BasicAuthenticationHandler.AdminClaim, "true"));
 
-// Per-client request limit (protects against brute force and abuse).
-var permitsPerMinute = config.GetValue("RateLimit:PermitsPerMinute", 600);
-builder.Services.AddRateLimiter(o =>
-{
-    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions { PermitLimit = permitsPerMinute, Window = TimeSpan.FromMinutes(1) }));
-});
+builder.Services.AddRequestLimits(config);
 
-// Behind a TLS reverse proxy (Caddy, Traefik, nginx…), set ReverseProxy:Enabled
-// so that the client IP used for rate limiting and lock-out comes from
-// X-Forwarded-For. Leave it off when the port is reachable directly, otherwise
-// clients could spoof their address.
-var behindProxy = config.GetValue("ReverseProxy:Enabled", false);
-builder.Services.Configure<ForwardedHeadersOptions>(o =>
+// A missing or null field in the body of a request is an error of the client (400).
+builder.Services.ConfigureHttpJsonOptions(o =>
 {
-    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    o.ForwardLimit = 1;
-    o.KnownIPNetworks.Clear();
-    o.KnownProxies.Clear();
+    o.SerializerOptions.RespectNullableAnnotations = true;
+    o.SerializerOptions.RespectRequiredConstructorParameters = true;
 });
 
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 10 * 1024 * 1024);
 
 var app = builder.Build();
+
+// `dotnet TimeFix.Server.dll reset-password <username>` gives a new password to
+// an account, for an administrator who lost theirs.
+if (args is ["reset-password", var account])
+{
+    using var scope = app.Services.CreateScope();
+    var password = await scope.ServiceProvider.GetRequiredService<UserService>().ResetPasswordAsync(account);
+    Console.WriteLine(password is null ? $"No account '{account}'." : $"New password of '{account}': {password}");
+    return password is null ? 1 : 0;
+}
 
 await DatabaseSetup.MigrateAsync(app.Services, app.Logger);
 using (var scope = app.Services.CreateScope())
@@ -83,11 +80,17 @@ using (var scope = app.Services.CreateScope())
     await scope.ServiceProvider.GetRequiredService<UserService>().BootstrapAdminAsync(app.Logger);
 }
 
-if (behindProxy) app.UseForwardedHeaders();
+app.UseReverseProxy();
 if (config["PathBase"] is { Length: > 0 } pathBase) app.UsePathBase(pathBase);
 app.UseResponseCompression();
-app.UseRateLimiter();
+// Most answers hold text written by clients: a browser must not guess its type.
+app.Use((ctx, next) =>
+{
+    ctx.Response.Headers.XContentTypeOptions = "nosniff";
+    return next();
+});
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Text("ok"));

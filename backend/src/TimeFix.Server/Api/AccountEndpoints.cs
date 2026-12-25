@@ -60,18 +60,13 @@ public static class AccountEndpoints
             return await Validated(() => users.SetPasswordAsync(user, body.Password), Results.NoContent());
         });
 
-        admin.MapDelete("/{username}", async (string username, UserService users, TimeFixDbContext db) =>
-        {
-            var user = await users.FindAsync(username);
-            if (user is null) return Results.NotFound();
-            if (user.IsAdmin && await db.Users.CountAsync(u => u.IsAdmin) == 1)
+        admin.MapDelete("/{username}", async (string username, UserService users) =>
+            await users.DeleteAsync(username) switch
             {
-                return Results.Problem("Cannot delete the last administrator.", statusCode: 409);
-            }
-            db.Users.Remove(user);
-            await db.SaveChangesAsync();
-            return Results.NoContent();
-        });
+                DeleteUserResult.Deleted => Results.NoContent(),
+                DeleteUserResult.NotFound => Results.NotFound(),
+                _ => Results.Problem("Cannot delete the last administrator.", statusCode: 409),
+            });
     }
 
     private static async Task<IResult> Validated(Func<Task> action, IResult success)
@@ -84,6 +79,10 @@ public static class AccountEndpoints
         catch (UserValidationException e)
         {
             return Results.Problem(e.Message, statusCode: 400);
+        }
+        catch (UserExistsException e)
+        {
+            return Results.Problem(e.Message, statusCode: 409);
         }
     }
 }

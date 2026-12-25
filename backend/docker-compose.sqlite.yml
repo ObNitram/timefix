@@ -1,5 +1,7 @@
 # TimeFix CalDAV server with SQLite (single container, data in a volume).
-#   docker compose -f docker-compose.sqlite.yml up -d
+#   cp .env.example .env   # then fill in TIMEFIX_ADMIN_PASSWORD, and set
+#                          # COMPOSE_FILE=docker-compose.sqlite.yml
+#   docker compose up -d
 services:
   server:
     build: .
@@ -13,10 +15,16 @@ services:
       DefaultCalendarName: ${TIMEFIX_DEFAULT_CALENDAR_NAME:-Personnel}
       # true when a reverse proxy (HTTPS) is the only way to reach the server.
       ReverseProxy__Enabled: ${TIMEFIX_BEHIND_PROXY:-false}
+      ReverseProxy__KnownNetworks: ${TIMEFIX_PROXY_NETWORKS:-}
+      PathBase: ${TIMEFIX_PATH_BASE:-}
+      RateLimit__PermitsPerMinute: ${TIMEFIX_CLIENT_LIMIT:-600}
+      RateLimit__AuthenticatedPermitsPerMinute: ${TIMEFIX_USER_LIMIT:-10000}
     volumes:
       - timefix-data:/data
+    # Plain HTTP: only for this machine, unless TIMEFIX_BIND says otherwise. A
+    # firewall such as ufw does not filter the ports published by Docker.
     ports:
-      - "${TIMEFIX_PORT:-8080}:8080"
+      - "${TIMEFIX_BIND:-127.0.0.1}:${TIMEFIX_PORT:-8080}:8080"
 
 volumes:
   timefix-data:

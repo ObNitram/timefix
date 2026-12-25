@@ -11,10 +11,13 @@ Démarrage rapide du serveur :
 
 ```bash
 cd backend
-cp .env.example .env
+cp .env.example .env    # puis remplir les deux mots de passe (openssl rand -hex 16)
 docker compose up -d
 ```
 
-Puis, dans l'application : **Ajouter un calendrier → Compte CalDAV**.
+Le serveur n'est alors joignable que depuis la même machine, sans HTTPS. Pour
+l'utiliser avec un téléphone, suivre la partie
+[HTTPS](backend/README.md#https) : avec un nom de domaine, deux lignes à changer
+dans `.env` suffisent. Puis, dans l'application : **Ajouter un calendrier → Compte CalDAV**.
 
 Voir [flutter/README.md](flutter/README.md) et [backend/README.md](backend/README.md).

@@ -1,0 +1,31 @@
+# Adds HTTPS with an automatic certificate (Caddy) to one of the two other files.
+# Needs a domain name that points to this machine, and its ports 80 and 443 open.
+# In .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml
+#   TIMEFIX_DOMAIN=cal.example.org
+services:
+  server:
+    environment:
+      ReverseProxy__Enabled: "true"
+    # Only reachable through Caddy.
+    ports: !reset []
+
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      TIMEFIX_DOMAIN: ${TIMEFIX_DOMAIN:?Set TIMEFIX_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -65,8 +65,6 @@ public partial class CalDavHandler(TimeFixDbContext db, ILogger<CalDavHandler> l
         _base = ctx.Request.PathBase.Value ?? "";
         _aborted = ctx.RequestAborted;
         ctx.Response.Headers["DAV"] = DavHeader;
-        // Everything here was written by clients: a browser must not guess its type.
-        ctx.Response.Headers.XContentTypeOptions = "nosniff";
 
         var p = DavPath.Parse(path);
         if (p.Kind == DavResourceKind.Unknown || (p.User is not null && p.User != user.Username))

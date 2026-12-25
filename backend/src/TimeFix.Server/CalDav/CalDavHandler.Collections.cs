@@ -1,8 +1,6 @@
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using TimeFix.Server.Data;
 
 namespace TimeFix.Server.CalDav;
@@ -105,7 +103,7 @@ public partial class CalDavHandler
                 return cal;
             });
         }
-        catch (DbUpdateException e) when (IsUniqueViolation(e))
+        catch (DbUpdateException e) when (DatabaseSetup.IsUniqueViolation(e))
         {
             // Another request created it meanwhile.
             throw DavException.NotAllowed();
@@ -123,8 +121,4 @@ public partial class CalDavHandler
             ? string.Join(',', accepted)
             : throw new DavException(403, Ns.CalDav + "supported-calendar-component");
     }
-
-    private static bool IsUniqueViolation(DbUpdateException e) => e.InnerException is
-        PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } or
-        SqliteException { SqliteExtendedErrorCode: 2067 }; // SQLITE_CONSTRAINT_UNIQUE
 }

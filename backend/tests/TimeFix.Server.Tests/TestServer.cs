@@ -38,7 +38,8 @@ public sealed class TimeFixFactory : WebApplicationFactory<Program>
         if (IsPostgres)
         {
             builder.UseSetting("Database:Provider", "Postgres");
-            builder.UseSetting("Database:ConnectionString", $"{_postgres};Database={_pgDatabase}");
+            // Several servers run at the same time and share the connections of PostgreSQL.
+            builder.UseSetting("Database:ConnectionString", $"{_postgres};Database={_pgDatabase};Maximum Pool Size=15");
         }
         else
         {

@@ -9,72 +9,68 @@ import 'dart:ui' show IsolateNameServer;
 /// an outdated state. The one that is busy or can do the work better listens
 /// under a name; the other asks it first.
 class RefreshHandshake {
-  RefreshHandshake._(this._name, this._port, Future<void> Function(Object? message) onAsk) {
+  RefreshHandshake._(this._name, this._port) {
     _port.listen((request) async {
       final [reply as SendPort, message] = request as List<Object?>;
       reply.send(null);
       _waiting.add(reply);
-      String? failure;
+      Object answer = true;
       try {
-        await onAsk(message);
+        await (await _onAsk.future)(message);
       } catch (e) {
-        failure = '$e';
+        answer = '$e';
       }
-      if (_waiting.remove(reply)) reply.send(failure);
+      if (_waiting.remove(reply)) reply.send(answer);
     });
   }
 
   /// The app, which does the work itself while it is running.
   static const app = 'timefix.app';
 
-  /// The background refresh while it is working.
+  /// The background task at work.
   static const job = 'timefix.refresh';
 
   final String _name;
   final ReceivePort _port;
+  final _onAsk = Completer<Future<void> Function(Object? message)>();
 
   /// Those not answered yet.
   final _waiting = <SendPort>{};
 
-  /// Answers those asking for [name] with [onAsk], until [close].
-  static RefreshHandshake listen(String name, Future<void> Function(Object? message) onAsk) {
-    final port = ReceivePort();
+  /// Takes [name]. Those asking for it wait for [serve].
+  static RefreshHandshake reserve(String name) {
     // A mapping may be left by an isolate that was killed.
     IsolateNameServer.removePortNameMapping(name);
-    IsolateNameServer.registerPortWithName(port.sendPort, name);
-    return RefreshHandshake._(name, port, onAsk);
+    return reserveUnlessTaken(name)!;
   }
 
-  /// Like [listen], but null when another isolate has this [name].
-  static RefreshHandshake? listenUnlessTaken(
-      String name, Future<void> Function(Object? message) onAsk) {
+  /// Like [reserve], but null when another isolate has this [name].
+  static RefreshHandshake? reserveUnlessTaken(String name) {
     final port = ReceivePort();
-    if (IsolateNameServer.registerPortWithName(port.sendPort, name)) {
-      return RefreshHandshake._(name, port, onAsk);
-    }
+    if (IsolateNameServer.registerPortWithName(port.sendPort, name)) return RefreshHandshake._(name, port);
     port.close();
     return null;
   }
 
+  /// Answers with [onAsk], until [close].
+  void serve(Future<void> Function(Object? message) onAsk) => _onAsk.complete(onAsk);
+
+  /// Frees the name. Those not answered yet are told that nobody is there any
+  /// more.
   void close() {
     if (IsolateNameServer.lookupPortByName(_name) == _port.sendPort) {
       IsolateNameServer.removePortNameMapping(_name);
     }
     _port.close();
-  }
-
-  /// Like [close], when the work will not be finished: those waiting for it
-  /// are told so.
-  void abandon() {
-    close();
     for (final reply in _waiting) {
-      reply.send('The other one was stopped');
+      reply.send(false);
     }
     _waiting.clear();
   }
 
-  /// Asks [name] and waits until it is done. False when nobody is there. Fails
-  /// when the other one did, or is not done after [timeout].
+  /// Asks [name] and waits until it is done. False when nobody is there, or
+  /// has left before the end. Fails when the other one did, or is not done
+  /// after [timeout].
   ///
   /// [forgetIfGone]: frees the name when nobody answers, as an isolate that was
   /// killed could not do it.
@@ -89,8 +85,8 @@ class RefreshHandshake {
     if (other == null) return false;
     final port = ReceivePort();
     final received = Completer<void>();
-    final done = Completer<String?>();
-    port.listen((answer) => received.isCompleted ? done.complete(answer as String?) : received.complete());
+    final done = Completer<Object?>();
+    port.listen((answer) => received.isCompleted ? done.complete(answer) : received.complete());
     try {
       other.send([port.sendPort, message]);
       // In small steps: both isolates may share a thread that was busy for
@@ -105,9 +101,8 @@ class RefreshHandshake {
         }
         return false;
       }
-      final failure = await done.future.timeout(timeout);
-      if (failure != null) throw StateError(failure);
-      return true;
+      final answer = await done.future.timeout(timeout);
+      return answer is bool ? answer : throw StateError('$answer');
     } finally {
       port.close();
     }

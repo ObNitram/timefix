@@ -15,6 +15,7 @@ import 'domain/reminders.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'state/clock.dart';
 import 'state/providers.dart';
+import 'state/reminder_background.dart';
 import 'state/reminder_providers.dart';
 import 'state/reminder_settings.dart';
 import 'state/settings.dart';
@@ -100,16 +101,15 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // While the app runs, the background refresh asks it to do the work.
-    _presence = RefreshHandshake.listen(RefreshHandshake.app, (message) async {
+    // While the app runs, the background tasks ask it to do the work.
+    _presence = ref.read(appPresenceProvider)..serve((message) async {
       final [sync as bool, language as String] = message! as List<Object?>;
       // Android does not tell a hidden app that the language has changed.
       _locale = Locale(language);
       // The phone may have changed time zone since the app left the screen.
       final moved = await refreshDeviceTimeZone();
       if (!mounted) return;
-      // Without a sync to do: a background task may just have ended one.
-      if (moved || !sync) ref.read(dataRevisionProvider.notifier).bump();
+      if (moved) ref.read(dataRevisionProvider.notifier).bump();
       if (sync) await ref.read(syncControllerProvider.notifier).syncAll();
       await ref.read(reminderServiceProvider).reschedule();
       // Now: the system may suspend the app as soon as the work is done.
@@ -172,8 +172,6 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     _rescheduleDebounce?.cancel();
     _rescheduleDebounce = Timer(const Duration(milliseconds: 800), () async {
       if (!mounted) return;
-      await _waitForBackgroundRefresh();
-      if (!mounted) return;
       // The foreground ring is armed again when the upcoming alerts change.
       await ref.read(reminderServiceProvider).reschedule();
     });
@@ -195,26 +193,12 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     }
   }
 
-  /// A background refresh was at work when the app opened: lets it finish
-  /// rather than doing the same at the same time, then shows its result.
-  Future<void> _waitForBackgroundRefresh() async {
-    var worked = true;
-    try {
-      worked =
-          await RefreshHandshake.ask(RefreshHandshake.job, timeout: const Duration(seconds: 45));
-    } catch (_) {
-      // Stopped, or still at work: it may have saved a part.
-    }
-    if (worked && mounted) ref.read(dataRevisionProvider.notifier).bump();
-  }
-
   Future<void> _startReminders() async {
     final platform = ref.read(reminderPlatformProvider);
     await platform.initialize(texts: ReminderService.texts(), onResponse: _onReminderResponse);
     final launch = await platform.takeLaunchResponse();
     if (launch != null) await _onReminderResponse(launch, launchedByAlert: true);
     await _showRingingAlarms();
-    await _waitForBackgroundRefresh();
     if (!mounted) return;
     await ref.read(reminderServiceProvider).reschedule();
   }
@@ -519,9 +503,7 @@ class _BootstrapState extends ConsumerState<_Bootstrap> with WidgetsBindingObser
     await _showRingingAlarms();
     if (!mounted) return;
     _scheduleReminders();
-    if (!widget.syncOnStart) return;
-    await _waitForBackgroundRefresh();
-    if (mounted) await ref.read(syncControllerProvider.notifier).syncAll();
+    if (widget.syncOnStart) await ref.read(syncControllerProvider.notifier).syncAll();
   }
 
   @override

@@ -8,6 +8,7 @@ import 'core/time_zone.dart';
 import 'data/db/sqlite_calendar_repository.dart';
 import 'data/reminders/background_refresh.dart';
 import 'data/reminders/notifications_reminder_platform.dart';
+import 'data/reminders/refresh_handshake.dart';
 import 'state/reminder_background.dart';
 import 'state/reminder_providers.dart';
 import 'state/providers.dart';
@@ -15,6 +16,10 @@ import 'state/settings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Before the data is read: only one isolate may use it.
+  final presence = RefreshHandshake.reserve(RefreshHandshake.app);
+  await stopBackgroundRefresh();
 
   tzdata.initializeTimeZones();
   await refreshDeviceTimeZone();
@@ -26,6 +31,7 @@ Future<void> main() async {
     overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
       repositoryProvider.overrideWithValue(repository),
+      appPresenceProvider.overrideWithValue(presence),
       reminderPlatformProvider.overrideWithValue(NotificationsReminderPlatform()),
       backgroundRefreshProvider
           .overrideWithValue(WorkmanagerBackgroundRefresh(backgroundRefreshDispatcher)),

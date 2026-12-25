@@ -16,8 +16,10 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:timefix/data/calendar_repository.dart';
 import 'package:timefix/data/credentials.dart';
 import 'package:timefix/data/db/sqlite_calendar_repository.dart';
+import 'package:timefix/data/reminders/background_refresh.dart';
 import 'package:timefix/data/reminders/refresh_handshake.dart';
 import 'package:timefix/data/reminders/reminder_platform.dart';
+import 'package:timefix/data/sync/sync_service.dart';
 import 'package:timefix/domain/models.dart';
 import 'package:timefix/domain/reminders.dart';
 import 'package:timefix/state/clock.dart';
@@ -27,6 +29,7 @@ import 'package:timefix/state/reminder_providers.dart';
 import 'package:timefix/state/settings.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
+import '../fakes/caldav_device.dart' show ics, vevent;
 import '../fakes/fake_caldav_server.dart';
 import '../helpers.dart';
 
@@ -49,24 +52,14 @@ class _SignedOutGoogle extends FakeGoogleGateway {
       throw StateError('sign in needs a screen');
 }
 
-/// Another connection is saving during the first two tries.
-class _BusyFactory extends Fake implements DatabaseFactory {
-  int tries = 0;
-
+/// A server that never answers.
+class _EndlessSync extends Fake implements SyncService {
   @override
-  Future<Database> openDatabase(String path, {OpenDatabaseOptions? options}) async =>
-      throw ++tries < 3 ? _Busy() : UnimplementedError();
+  Future<SyncReport> syncAll({bool interactive = false}) => Completer<SyncReport>().future;
 }
 
-class _Busy extends DatabaseException {
-  _Busy() : super('database is locked (code 5 SQLITE_BUSY): , while compiling: PRAGMA journal_mode');
-
-  @override
-  int? getResultCode() => 5;
-
-  @override
-  Object? get result => null;
-}
+RefreshHandshake serve(String name, Future<void> Function(Object? message) onAsk) =>
+    RefreshHandshake.reserve(name)..serve(onAsk);
 
 void main() {
   final now = DateTime(2026, 11, 10, 8);
@@ -128,15 +121,19 @@ void main() {
       }
     });
 
-    test('leaves the alarms to the app when it was opened during the sync', () async {
-      final asked = <Object?>[];
-      final app = RefreshHandshake.listen(RefreshHandshake.app, (message) async => asked.add(message));
-      await refreshInBackground(container, sync: true, syncTime: const Duration(seconds: 5));
+    test('does not wait for the network any more once the app starts', () async {
+      final stopped = Completer<void>();
+      final refresh = refreshInBackground(
+          ProviderContainer(parent: container, overrides: [
+            syncServiceProvider.overrideWithValue(_EndlessSync()),
+          ]),
+          sync: true,
+          syncTime: const Duration(minutes: 5),
+          stopped: stopped.future);
+      final ended = expectLater(refresh, throwsStateError);
+      stopped.complete();
+      await ended;
       expect(platform.scheduled, isEmpty);
-      expect((asked.single! as List).first, isFalse);
-      app.close();
-      await refreshInBackground(container, sync: true, syncTime: const Duration(seconds: 5));
-      expect(platform.scheduled, isNotEmpty);
     });
 
     test('a Google account that cannot be reached from there shows no error', () async {
@@ -181,6 +178,38 @@ void main() {
     expect(await errorAfterRefresh(), isNotNull);
   });
 
+  test('an event without a time zone has that of the phone', () async {
+    final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    const zone = MethodChannel('flutter_timezone');
+    messenger.setMockMethodCallHandler(zone, (_) async => 'America/New_York');
+    SharedPreferences.setMockInitialValues({});
+    final server = FakeCalDavServer()..addCalendar('home', 'Perso');
+    final repository = InMemoryCalendarRepository();
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+      repositoryProvider.overrideWithValue(repository),
+      credentialStoreProvider.overrideWithValue(InMemoryCredentialStore()),
+      calDavClientFactoryProvider.overrideWithValue(server.client),
+      googleGatewayProvider.overrideWithValue(FakeGoogleGateway()),
+      reminderPlatformProvider.overrideWithValue(FakeReminderPlatform()),
+    ]);
+    addTearDown(() {
+      container.dispose();
+      messenger.setMockMethodCallHandler(zone, null);
+      tzdata.initializeTimeZones();
+    });
+    await container
+        .read(syncServiceProvider)
+        .addCalDavAccount(serverUrl: server.host, username: server.user, password: server.password);
+    server.putObject('home', 'a.ics', ics([vevent('a', 'Dentiste', 10)]).replaceAll(RegExp(r'(?<=T\d{6})Z'), ''));
+    // As in the isolate of a task: the zone is not known yet.
+    tzdata.initializeTimeZones();
+    await refreshInBackground(container, sync: true, syncTime: const Duration(seconds: 5));
+    final calendars = {for (final c in await repository.getCalendars()) c.id};
+    final event = (await repository.searchEvents('Dentiste', calendars)).single;
+    expect(event.timeZone, 'America/New_York');
+  });
+
   test('on iOS, passwords can be read while the phone is locked', () async {
     final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
     const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
@@ -208,7 +237,7 @@ void main() {
     test('waits for the work of the other one', () async {
       final work = Completer<void>();
       final received = <Object?>[];
-      final other = RefreshHandshake.listen('test.busy', (message) {
+      final other = serve('test.busy', (message) {
         received.add(message);
         return work.future;
       });
@@ -224,31 +253,31 @@ void main() {
     });
 
     test('does not wait for ever', () async {
-      final other = RefreshHandshake.listen('test.stuck', (_) => Completer<void>().future);
+      final other = serve('test.stuck', (_) => Completer<void>().future);
       addTearDown(other.close);
       await expectLater(RefreshHandshake.ask('test.stuck', timeout: const Duration(milliseconds: 20)),
           throwsA(isA<TimeoutException>()));
     });
 
-    test('does not wait for one that the system stopped', () async {
-      final other = RefreshHandshake.listen('test.stopped', (_) => Completer<void>().future);
+    test('does not wait for one that has left', () async {
+      final other = serve('test.stopped', (_) => Completer<void>().future);
       final asked = expectLater(
-          RefreshHandshake.ask('test.stopped', timeout: const Duration(seconds: 20)), throwsStateError);
+          RefreshHandshake.ask('test.stopped', timeout: const Duration(seconds: 20)), completion(isFalse));
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      other.abandon();
+      other.close();
       await asked;
       expect(await RefreshHandshake.ask('test.stopped', timeout: const Duration(seconds: 1)), isFalse);
     });
 
     test('tells when the other one failed', () async {
-      final other = RefreshHandshake.listen('test.failing', (_) async => throw StateError('disk full'));
+      final other = serve('test.failing', (_) async => throw StateError('disk full'));
       addTearDown(other.close);
       expect(RefreshHandshake.ask('test.failing', timeout: const Duration(seconds: 1)),
           throwsA(isStateError.having((e) => e.message, 'message', contains('disk full'))));
     });
 
     test('still hears an answer after a time when everything was blocked', () async {
-      final other = RefreshHandshake.listen('test.blocked', (_) async {});
+      final other = serve('test.blocked', (_) async {});
       addTearDown(other.close);
       final asked = RefreshHandshake.ask('test.blocked',
           timeout: const Duration(seconds: 1), answerWithin: const Duration(milliseconds: 100));
@@ -257,8 +286,8 @@ void main() {
     });
 
     test('closing one keeps the name of the one started after it', () async {
-      final old = RefreshHandshake.listen('test.twice', (_) async {});
-      final next = RefreshHandshake.listen('test.twice', (_) async {});
+      final old = serve('test.twice', (_) async {});
+      final next = serve('test.twice', (_) async {});
       old.close();
       expect(await RefreshHandshake.ask('test.twice', timeout: const Duration(seconds: 1)), isTrue);
       next.close();
@@ -266,109 +295,230 @@ void main() {
     });
   });
 
-  group('two background tasks', () {
+  group('background tasks', () {
     TestWidgetsFlutterBinding.ensureInitialized();
     const timeout = Duration(seconds: 20);
+    late List<String> log;
+    setUp(() => log = []);
 
-    /// A task whose sync lasts until [synced]; what it does goes to [log].
-    Future<void> task(String name, List<String> log, {required bool sync, Future<void>? synced}) => takeTurn(
+    /// A task whose sync lasts until [synced].
+    Future<void> task(String name, {required bool sync, Future<void>? synced, void Function()? leave}) => takeTurn(
           sync: sync,
           timeout: timeout,
+          leave: leave ?? () => fail('nobody asked $name to leave'),
           (serve) async {
             log.add('$name opens');
-            await serve(({required sync}) async {
-              if (sync) await synced;
-              log.add('$name ${sync ? 'syncs' : 'reschedules'}');
-            });
-            log.add('$name closes');
+            try {
+              await serve(({required sync}) async {
+                if (sync) await synced;
+                log.add('$name ${sync ? 'syncs' : 'reschedules'}');
+              });
+            } finally {
+              // Closing takes a while.
+              await Future<void>.delayed(const Duration(milliseconds: 5));
+              log.add('$name closes');
+            }
           },
         );
 
     test('started together: the first one also does the work of the other, at once', () async {
-      final log = <String>[];
       final synced = Completer<void>();
-      final first = task('refresh', log, sync: true, synced: synced.future);
+      final first = task('refresh', sync: true, synced: synced.future);
       // The time zone changes. A sync may last for minutes.
-      await task('time zone', log, sync: false);
+      await task('time zone', sync: false);
       expect(log, ['refresh opens', 'refresh reschedules']);
       synced.complete();
       await first;
       expect(log, ['refresh opens', 'refresh reschedules', 'refresh syncs', 'refresh closes']);
       // The next one is alone.
-      await task('time zone', log, sync: false);
+      await task('time zone', sync: false);
       expect(log.skip(4), ['time zone opens', 'time zone reschedules', 'time zone closes']);
     });
 
-    test('the app waits for the end of both', () async {
-      final log = <String>[];
-      final synced = Completer<void>();
-      final first = task('refresh', log, sync: true, synced: synced.future);
-      await task('time zone', log, sync: false);
-      final app = RefreshHandshake.ask(RefreshHandshake.job, timeout: timeout).then((worked) => log.add('app: $worked'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(log, isNot(contains('app: true')));
-      synced.complete();
-      await Future.wait([first, app]);
-      expect(log.skip(2), ['refresh syncs', 'refresh closes', 'app: true']);
+    test('one started while the other closes the data works after it', () async {
+      final first = task('refresh', sync: true);
+      while (!log.contains('refresh syncs')) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      await Future.wait([first, task('time zone', sync: false)]);
+      expect(log.sublist(log.indexOf('refresh closes')),
+          ['refresh closes', 'time zone opens', 'time zone reschedules', 'time zone closes']);
     });
 
-    test('leave the work to the app when it is running', () async {
-      final asked = <Object?>[];
-      final app = RefreshHandshake.listen(RefreshHandshake.app, (message) async => asked.add(message));
+    test('one with another language works after the other', () async {
+      final dispatcher = TestWidgetsFlutterBinding.instance.platformDispatcher;
+      addTearDown(dispatcher.clearLocalesTestValue);
+      final synced = Completer<void>();
+      dispatcher.localesTestValue = const [Locale('en', 'US')];
+      final first = task('refresh', sync: true, synced: synced.future);
+      dispatcher.localesTestValue = const [Locale('fr', 'FR')];
+      final second = task('language', sync: false);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(log, ['refresh opens']);
+      synced.complete();
+      await Future.wait([first, second]);
+      expect(log.skip(1), ['refresh syncs', 'refresh closes', 'language opens', 'language reschedules', 'language closes']);
+    });
+
+    test('leave the data to the app when it starts', () async {
+      final stopped = Completer<void>();
+      final first = task('refresh', sync: true, synced: stopped.future, leave: () => stopped.completeError('closed'));
+      while (log.isEmpty) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final app = RefreshHandshake.reserve(RefreshHandshake.app);
       addTearDown(app.close);
-      final log = <String>[];
-      await task('refresh', log, sync: true);
+      await stopBackgroundRefresh();
+      expect(log, ['refresh opens', 'refresh closes']);
+      // Not a failure to try again: the app does the work.
+      await first;
+      // From now on, they ask the app, which answers once it is ready.
+      final next = task('time zone', sync: false);
+      final asked = <Object?>[];
+      app.serve((message) async => asked.add(message));
+      await next;
+      expect((asked.single! as List).first, isFalse);
+      expect(log, hasLength(2));
+    });
+
+    test('the app does not wait when there is no task', () async {
+      final watch = Stopwatch()..start();
+      await stopBackgroundRefresh();
+      expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+    });
+
+    test('the app and a task that start together do not wait for each other', () async {
+      // The task looks for the app, then takes its name; the app the opposite.
+      final first = task('refresh', sync: true);
+      final app = RefreshHandshake.reserve(RefreshHandshake.app);
+      addTearDown(app.close);
+      await stopBackgroundRefresh().timeout(const Duration(seconds: 5));
       expect(log, isEmpty);
-      expect((asked.single! as List).first, isTrue);
+      app.serve((_) async => log.add('app'));
+      await first.timeout(const Duration(seconds: 5));
+      expect(log, everyElement('app'));
     });
 
     test('both know when the work failed', () async {
       Future<void> failing(bool sync, {required bool open}) => takeTurn(
             sync: sync,
             timeout: timeout,
+            leave: () {},
             (serve) async {
-              await Future<void>.delayed(const Duration(milliseconds: 50));
+              await Future<void>.delayed(const Duration(milliseconds: 5));
               if (!open) throw StateError('no database');
               await serve(({required sync}) => throw StateError('no database'));
             },
           );
       for (final open in [true, false]) {
-        final first = failing(true, open: open);
-        final second = failing(false, open: open);
-        await Future.wait([expectLater(first, throwsStateError), expectLater(second, throwsStateError)]);
+        await Future.wait([
+          for (final sync in [true, false]) expectLater(failing(sync, open: open), throwsStateError),
+        ]);
       }
       // And the name is free again.
-      final log = <String>[];
-      await task('refresh', log, sync: true);
+      await task('refresh', sync: true);
       expect(log, hasLength(3));
     });
 
     test('one that was killed does not stop the next one', () async {
       final killed = ReceivePort()..close();
       IsolateNameServer.registerPortWithName(killed.sendPort, RefreshHandshake.job);
-      final log = <String>[];
-      await task('refresh', log, sync: true);
+      await task('refresh', sync: true);
       expect(log, ['refresh opens', 'refresh syncs', 'refresh closes']);
     });
   });
 
-  test('the database opens once another connection has saved', () async {
-    // Android gives up after 2.5 s.
-    final busy = _BusyFactory();
-    await expectLater(SqliteCalendarRepository.open(factory: busy, path: 'timefix.db'), throwsUnimplementedError);
-    expect(busy.tries, 3);
+  group('run by the system', () {
+    late TestDefaultBinaryMessenger messenger;
+    Future<Object?> send(String method, List<Object?> arguments) async {
+      const codec = StandardMessageCodec();
+      final reply = Completer<ByteData?>();
+      unawaited(messenger.handlePlatformMessage(
+          'dev.flutter.pigeon.workmanager_platform_interface.WorkmanagerFlutterApi.$method',
+          codec.encodeMessage(arguments),
+          reply.complete));
+      return (codec.decodeMessage(await reply.future)! as List).firstOrNull;
+    }
+
+    setUpAll(() {
+      messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+      SharedPreferences.setMockInitialValues({});
+      // Once per isolate.
+      backgroundRefreshDispatcher();
+    });
+
+    test('only a change of time zone that failed is tried again', () async {
+      final app = serve(RefreshHandshake.app, (_) async => throw StateError('disk full'));
+      addTearDown(app.close);
+      expect(await send('executeTask', [rescheduleTask, null]), isFalse);
+      expect(await send('executeTask', [refreshTask, null]), isTrue);
+    });
+
+    for (final (name, stop) in [
+      ('stopped by the system', () => send('onTaskStopped', [refreshTask, 0])),
+      ('that the app replaces', stopBackgroundRefresh),
+    ]) {
+      test('a task $name leaves at once, even while it waits for the network', () async {
+        sqfliteFfiInit();
+        final dir = await Directory.systemTemp.createTemp('timefix_refresh');
+        final factory = databaseFactoryOrNull;
+        databaseFactory = databaseFactoryFfi;
+        await databaseFactoryFfi.setDatabasesPath(dir.path);
+        const passwords = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+        final syncing = Completer<void>();
+        messenger.setMockMethodCallHandler(passwords, (_) {
+          if (!syncing.isCompleted) syncing.complete();
+          return Completer<Object?>().future;
+        });
+        addTearDown(() async {
+          messenger.setMockMethodCallHandler(passwords, null);
+          databaseFactoryOrNull = factory;
+          await dir.delete(recursive: true);
+        });
+        final before = await SqliteCalendarRepository.open();
+        await before.upsertSource(const CalendarSource(
+            id: 'server', type: SourceType.caldav, name: 'Server', url: 'https://cal.test', accountEmail: 'alice'));
+        await before.close();
+
+        final task = send('executeTask', [refreshTask, null]);
+        await syncing.future;
+        final other = RefreshHandshake.ask(RefreshHandshake.job,
+            message: [false, 'xx'], timeout: const Duration(seconds: 20));
+        await stop();
+        expect(IsolateNameServer.lookupPortByName(RefreshHandshake.job), isNull);
+        expect(await other, isFalse);
+        expect(await task, isTrue);
+        final after = await SqliteCalendarRepository.open();
+        expect((await after.getSources()).single.lastError, isNull);
+        await after.close();
+      }, timeout: const Timeout(Duration(seconds: 4)));
+    }
   });
 
-  test('the database of the app stays open when the background refresh closes its own', () async {
+  test('a task gives the database back in the middle of its work', () async {
     sqfliteFfiInit();
     final dir = await Directory.systemTemp.createTemp('timefix_refresh');
     addTearDown(() => dir.delete(recursive: true));
     final path = p.join(dir.path, 'timefix.db');
+    final task = await SqliteCalendarRepository.open(factory: databaseFactoryFfi, path: path);
+    await task.upsertSource(const CalendarSource(id: 'local', type: SourceType.local, name: 'Local'));
+    // More than it can save before the app starts, and others that wait.
+    final saving = [
+      for (var i = 0; i < 3; i++)
+        task.resourceTransaction((txn) async {
+          for (;;) {
+            await txn.read((calendarId: 'home', href: 'e.ics'));
+          }
+        }),
+    ];
+    final failed = Future.wait([for (final s in saving) expectLater(s, throwsA(isA<DatabaseException>()))]);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await task.close().timeout(const Duration(seconds: 10));
     final app = await SqliteCalendarRepository.open(factory: databaseFactoryFfi, path: path);
     addTearDown(app.close);
-    final job = await SqliteCalendarRepository.open(factory: databaseFactoryFfi, path: path, shared: false);
-    await job.upsertSource(const CalendarSource(id: 'local', type: SourceType.local, name: 'Local'));
-    await job.close();
-    expect((await app.getSources()).single.name, 'Local');
+    await failed;
+    await app.upsertSource(const CalendarSource(id: 'other', type: SourceType.local, name: 'Other'));
+    expect([for (final s in await app.getSources()) s.name], ['Local', 'Other']);
   });
 }

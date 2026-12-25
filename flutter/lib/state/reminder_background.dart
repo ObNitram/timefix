@@ -22,58 +22,83 @@ import 'week_widget.dart';
 /// Entry point of the background tasks, in an isolate started by the system.
 @pragma('vm:entry-point')
 void backgroundRefreshDispatcher() {
-  Workmanager().executeTask((task, _) async {
+  _Task? task;
+  Workmanager().executeTask((name, _) async {
     try {
       DartPluginRegistrant.ensureInitialized();
-      await _run(sync: task != rescheduleTask);
+      await (task = _Task()).run(sync: name != rescheduleTask);
       return true;
     } catch (e) {
       debugPrint('Background refresh failed: $e');
       // Retrying a refresh sooner than the next period would only drain the
       // battery. After a change of time zone, the alarms are wrong until then.
-      return task != rescheduleTask;
+      return name != rescheduleTask;
     }
-  }, onTaskStopped: (_, _) => _stop());
+  }, onTaskStopped: (_, _) async => task?.stop());
 }
 
 /// iOS grants about 30 seconds in total.
 Duration get _syncTime => Platform.isIOS ? const Duration(seconds: 18) : const Duration(minutes: 5);
 
-/// What the task of this isolate holds, for [_stop].
-RefreshHandshake? _turn;
-Future<SqliteCalendarRepository>? _database;
+class _Task {
+  final _stopped = Completer<void>();
+  Future<SqliteCalendarRepository>? _database;
+  Future<void>? _run;
 
-/// The system stops the task (the network is lost, it takes too long), then
-/// destroys its isolate: a transaction left open would lock the database for
-/// the app until the end of the process.
-Future<void> _stop() async {
-  try {
-    await _database?.then((repository) => repository.close()).timeout(const Duration(seconds: 5));
-  } catch (e) {
-    debugPrint('The database was not closed: $e');
-  } finally {
-    _turn?.abandon();
+  Future<void> run({required bool sync}) =>
+      _run = takeTurn(_work, sync: sync, timeout: _syncTime * 1.2, leave: _leave);
+
+  Future<void> _work(Future<void> Function(Refresh refresh) serve) async {
+    tzdata.initializeTimeZones();
+    final repository = await (_database = SqliteCalendarRepository.open());
+    try {
+      final container = ProviderContainer(overrides: [
+        sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+        repositoryProvider.overrideWithValue(repository),
+        reminderPlatformProvider.overrideWithValue(NotificationsReminderPlatform()),
+      ]);
+      try {
+        await serve(({required sync}) =>
+            refreshInBackground(container, sync: sync, syncTime: _syncTime, stopped: _stopped.future));
+      } finally {
+        container.dispose();
+      }
+    } finally {
+      await repository.close();
+    }
+  }
+
+  /// Ends [_work] early. Closing the database cancels a transaction in
+  /// progress, and what was not saved is synced again later.
+  void _leave() {
+    if (!_stopped.isCompleted) _stopped.complete();
+    _database?.then((repository) => repository.close()).ignore();
+  }
+
+  /// The system stops the task (the network is lost, it takes too long), then
+  /// destroys its isolate: a transaction left open would lock the database
+  /// until the end of the process.
+  Future<void> stop() async {
+    _leave();
+    await _run?.timeout(const Duration(seconds: 5)).catchError((Object _) {});
   }
 }
 
-Future<void> _run({required bool sync}) => takeTurn(sync: sync, timeout: _syncTime * 1.2, (serve) async {
-      tzdata.initializeTimeZones();
-      final repository = await (_database = SqliteCalendarRepository.open(shared: false));
-      try {
-        final container = ProviderContainer(overrides: [
-          sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
-          repositoryProvider.overrideWithValue(repository),
-          reminderPlatformProvider.overrideWithValue(NotificationsReminderPlatform()),
-        ]);
-        try {
-          await serve(({required sync}) => refreshInBackground(container, sync: sync, syncTime: _syncTime));
-        } finally {
-          container.dispose();
-        }
-      } finally {
-        await repository.close();
-      }
-    });
+/// What the background tasks see of the app. main() takes the name before it
+/// opens the database.
+final appPresenceProvider =
+    Provider<RefreshHandshake>((ref) => RefreshHandshake.reserve(RefreshHandshake.app));
+
+/// The app starts: the background task at work closes the database, which the
+/// app can then open. The app does the same work itself.
+Future<void> stopBackgroundRefresh() async {
+  try {
+    await RefreshHandshake.ask(RefreshHandshake.job,
+        timeout: const Duration(seconds: 15), forgetIfGone: true);
+  } catch (e) {
+    debugPrint('The background refresh does not stop: $e');
+  }
+}
 
 typedef Refresh = Future<void> Function({required bool sync});
 
@@ -82,76 +107,95 @@ typedef Refresh = Future<void> Function({required bool sync});
 /// what the others ask, at once: a sync may take minutes.
 ///
 /// [work] opens the data, gives what refreshes it to `serve`, and closes it.
-/// It is not called when another isolate did the refresh.
+/// It is not called when another isolate did the refresh. [leave] ends it
+/// early, when the app starts.
 @visibleForTesting
 Future<void> takeTurn(
   Future<void> Function(Future<void> Function(Refresh refresh) serve) work, {
   required bool sync,
   required Duration timeout,
+  required void Function() leave,
 }) async {
-  final ready = Completer<Refresh>();
-  final done = Completer<void>();
-  final requests = <Future<void>>[];
-  Future<void> request(bool sync) {
-    final request = ready.future.then((refresh) => refresh(sync: sync));
-    requests.add(request..ignore());
-    return request;
-  }
+  final language = appLocale().languageCode;
+  final message = [sync, language];
+  Future<bool> askApp() => RefreshHandshake.ask(RefreshHandshake.app, message: message, timeout: timeout);
 
-  final message = [sync, appLocale().languageCode];
-  RefreshHandshake? turn;
-  while (turn == null) {
-    if (await RefreshHandshake.ask(RefreshHandshake.app, message: message, timeout: timeout)) return;
-    turn = _turn = RefreshHandshake.listenUnlessTaken(
-        RefreshHandshake.job,
-        (message) => switch (message) {
-              // Another task.
-              [final bool sync, _] => request(sync),
-              // The app only waits.
-              _ => done.future,
-            });
-    if (turn == null &&
-        await RefreshHandshake.ask(RefreshHandshake.job, message: message, timeout: timeout, forgetIfGone: true)) {
-      return;
-    }
-  }
-  final mine = turn;
-  request(sync);
-  try {
-    await work((refresh) async {
-      ready.complete(refresh);
-      Object? failure;
-      // Others may come in the meantime.
-      for (var i = 0; i < requests.length; i++) {
-        await requests[i].catchError((Object e) {
-          failure ??= e;
-        });
+  while (!await askApp()) {
+    final turn = RefreshHandshake.reserveUnlessTaken(RefreshHandshake.job);
+    if (turn == null) {
+      if (await RefreshHandshake.ask(RefreshHandshake.job,
+          message: message, timeout: timeout, forgetIfGone: true)) {
+        return;
       }
-      mine.close();
-      if (failure case final failure?) throw failure;
+      // It has left without doing it.
+      continue;
+    }
+    final ready = Completer<Refresh>();
+    final requests = <Future<void>>[];
+    Future<void> request(bool sync) {
+      final request = ready.future.then((refresh) => refresh(sync: sync));
+      requests.add(request..ignore());
+      return request;
+    }
+
+    var working = false, ending = false, appStarts = false;
+    turn.serve((message) {
+      switch (message) {
+        // Another task. The language of this one does not change any more.
+        case [final bool sync, final String asked] when asked == language && !ending:
+          return request(sync);
+        case null:
+          appStarts = true;
+          working ? leave() : turn.close();
+      }
+      // Answered by the end of the turn.
+      return Completer<void>().future;
     });
-  } catch (e) {
-    if (!ready.isCompleted) ready.completeError(e);
-    rethrow;
-  } finally {
-    mine.close();
-    done.complete();
+    try {
+      // The app may have looked for a task just before this one took the name.
+      if (await askApp() || appStarts) return;
+      working = true;
+      request(sync);
+      await work((refresh) async {
+        ready.complete(refresh);
+        Object? failure;
+        // Others may come in the meantime.
+        for (var i = 0; i < requests.length; i++) {
+          await requests[i].catchError((Object e) {
+            failure ??= e;
+          });
+        }
+        ending = true;
+        if (failure case final failure?) throw failure;
+      });
+      return;
+    } catch (_) {
+      if (!appStarts) rethrow;
+      return;
+    } finally {
+      turn.close();
+    }
   }
 }
 
 /// Syncs the accounts (at most [syncTime]), then updates the alerts and the
-/// home-screen widget.
+/// home-screen widget. A sync does not wait for the network after [stopped].
 @visibleForTesting
 Future<void> refreshInBackground(ProviderContainer container,
-    {required bool sync, required Duration syncTime}) async {
+    {required bool sync, required Duration syncTime, Future<void>? stopped}) async {
+  // Before the sync: it is the zone of the events that give none.
+  await refreshDeviceTimeZone();
   if (sync) {
     final repository = container.read(repositoryProvider);
     final before = {for (final s in await repository.getSources()) s.id: s};
-    final report = await container
-        .read(syncServiceProvider)
-        .syncAll()
-        .then<Map<String, String>>((r) => r.errors)
-        .timeout(syncTime, onTimeout: () => const {});
+    final report = await Future.any([
+      container
+          .read(syncServiceProvider)
+          .syncAll()
+          .then<Map<String, String>>((r) => r.errors)
+          .timeout(syncTime, onTimeout: () => const {}),
+      if (stopped != null) stopped.then((_) => throw StateError('The background refresh was stopped')),
+    ]);
     for (final MapEntry(key: id, value: failure) in report.entries) {
       // Android signs in to Google silently only while the app is on screen,
       // and an iPhone that was not unlocked since it started gives no password
@@ -164,14 +208,8 @@ Future<void> refreshInBackground(ProviderContainer container,
       await repository.upsertSource(source.copyWith(lastError: error, clearError: error == null));
     }
   }
-  // The app was opened during the sync: the alarms are now its own.
-  if (sync &&
-      await RefreshHandshake.ask(RefreshHandshake.app,
-          message: [false, appLocale().languageCode], timeout: const Duration(minutes: 1))) {
-    return;
-  }
   // The phone may have changed time zone in the meantime.
-  await refreshDeviceTimeZone();
+  if (sync) await refreshDeviceTimeZone();
   try {
     await container.read(reminderServiceProvider).reschedule();
   } finally {

@@ -19,6 +19,7 @@ import workmanager_apple
     // before this method returns: the plugin would register it too late.
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
+      WeekWidgetChannel.register(with: registry)
     }
     WorkmanagerPlugin.registerPeriodicTask(
       withIdentifier: "com.obnitram.timefix.refresh",
@@ -31,8 +32,13 @@ import workmanager_apple
     // Plugins for the background isolate that handles "Snooze" actions.
     FlutterLocalNotificationsPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)
+      WeekWidgetChannel.register(with: registry)
     }
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    WeekWidgetChannel.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TimefixLaunch") {
+      LaunchRequests.shared.attach(to: registrar.messenger())
+    }
 
     // "Grant" for AlarmKit: the "Alarms" switch is on the app's page of the
     // Settings app.

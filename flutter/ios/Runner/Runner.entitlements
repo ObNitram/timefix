@@ -6,5 +6,10 @@
 	     notifications (they get through Focus modes). -->
 	<key>com.apple.developer.usernotifications.time-sensitive</key>
 	<true/>
+	<!-- Folder shared with the widget (WeekStore.swift). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.obnitram.timefix</string>
+	</array>
 </dict>
 </plist>
